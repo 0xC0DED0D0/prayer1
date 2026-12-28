@@ -1,6 +1,6 @@
 # prayer1
 
-**Proof of concept.** `prayer1` is a small Python CLI that generates and checks signed DNS TXT records. A head domain publishes an Ed25519 signature claiming one or more parked domains. Each parked domain publishes a back-pointer to the head. The signature shows that the key holder made the claim. The back-pointers show that the parked domains agree.
+**Proof of concept.** `prayer1` is a small Python CLI that generates and checks signed DNS TXT records. A head domain publishes signatures claiming one or more parked domains. Each parked domain publishes a back-pointer to the head. The signatures show that the key holder made the claim. The back-pointers show that the parked domains agree.
 
 This repository is an early sketch of a general open-source tool. Examples use documentation domains such as `example.com`, `example.net`, and `example.org`.
 
@@ -10,25 +10,39 @@ The tool only writes files and reads DNS. It never changes DNS and never asks fo
 
 Read this before treating a successful-looking check as proof of ownership.
 
-- The public key in the head record (`k=`) only proves **internal consistency**: the signature matches the key that was published next to it. Anyone can generate a key and publish a self-consistent record.
-- Pin a public key or SHA-256 fingerprint that you obtained out of band (`--pubkey` or `--fingerprint`). A matching pin authenticates the head claim.
+- The public keys in the published records only prove **internal consistency**: the signatures match the keys published next to them. Anyone can generate keys and publish a self-consistent record.
+- Pin public keys or fingerprints obtained out of band. Hybrid records need both the Ed25519 key and the ML-DSA-44 key, or the combined `--hybrid-fingerprint`. Pinning only the Ed25519 key is not enough.
 - DNSSEC can authenticate DNS answers, but only when `prayer1` asks a **trusted validating resolver over a protected connection** (DNS-over-HTTPS or DNS-over-TLS). The checker distinguishes `secure`, `insecure`, and `failed`, and it rejects `SERVFAIL`.
-- Without a pin and without a secure DNSSEC result, verification reports the records it saw and **does not** claim full success.
-- Parked back-pointers are not covered by the head signature. If DNSSEC is the only trust source, parked lookups must also be `secure`.
+- Without a complete pin and without a secure DNSSEC result, verification reports the records it saw and **does not** claim full success.
+- Default verification expects hybrid records. An Ed25519-only head record is rejected as a downgrade unless `--alg ed25519` is set. A hybrid record is never accepted as Ed25519-only.
+- Parked back-pointers are not covered by the head signatures. If DNSSEC is the only trust source, parked lookups and the ML-DSA signature lookup must also be `secure`.
 - The checker does not follow `head=` chains. It only inspects the domains listed in the verified `own=` field.
 - Unsigned DNS on an unprotected path can be forged. Enable DNSSEC on the participating domains when the registry supports it.
+- The prayer1 signatures themselves can be post-quantum (ML-DSA-44 plus Ed25519). DNSSEC on most zones still uses classical algorithms, so a quantum attacker who can break DNSSEC could still forge DNS answers unless the keys are pinned out of band.
 
 ## Record format
 
-Records live at `_prayer.<domain>`, not at the apex, so existing apex TXT records such as SPF stay untouched.
+Records live under `_prayer` names, not at the apex, so existing apex TXT records such as SPF stay untouched.
 
-Head record (`_prayer.example.com`):
+Hybrid is the default. The head zone publishes two TXT records:
+
+Head claim (`_prayer.example.com`):
 
 ```
-v=prayer1; set=guardian; own=example.net,example.org; k=<base64 public key>; text=<encoded text>; s=<base64 signature>
+v=prayer1; set=guardian; own=example.net,example.org; alg=hybrid; k=<Ed25519 public key>; kpq=<ML-DSA-44 public key>; text=<encoded text>; s=<Ed25519 signature>
 ```
 
-The signature is Ed25519 over the UTF-8 bytes of `<head>|<payload>`, where `<payload>` is the record without the trailing `; s=...`.
+ML-DSA signature (`_prayer-pqs.example.com`):
+
+```
+v=prayer1; alg=hybrid; spq=<ML-DSA-44 signature>
+```
+
+Both signatures cover the UTF-8 bytes of `<head>|<payload>`, where `<payload>` is the head record without the trailing `; s=...`. ML-DSA uses the context string `prayer1`.
+
+The ML-DSA-44 public key is 1312 bytes (1752 base64 characters). The signature is 2420 bytes (3228 base64 characters). Putting both in one TXT would exceed Cloudflare's 4096-byte wire-format limit, so the signature is a separate record at a distinct name. Each character-string is at most 255 bytes. Parked domains still publish one record each.
+
+`--alg ed25519` writes the earlier single-signature head record with no `alg=` field.
 
 Parked record (`_prayer.example.net`):
 
@@ -60,11 +74,11 @@ Tags are separated by `; ` (semicolon + space). Free text may contain semicolons
 python3 -m pip install -e .
 ```
 
-Python 3.10+, `cryptography`, and `dnspython` are required.
+Python 3.10+, `dnspython`, and `cryptography>=48` are required. ML-DSA needs a cryptography wheel, or a build against OpenSSL 3.5 or later. The distro package `cryptography` 41 does not provide ML-DSA.
 
 ## Usage
 
-Generate a key if `prayer.key` is missing. An existing key is never overwritten. The private key is never printed. Keep it offline.
+Generate keys if they are missing. Existing key files are never overwritten. Private keys are never printed. Keep them offline.
 
 ```
 prayer1 generate \
@@ -72,6 +86,12 @@ prayer1 generate \
   --own example.net \
   --own example.org \
   --text "Sancte Michael Archangele; defende nos in praelio."
+```
+
+Classical-only generation:
+
+```
+prayer1 generate --alg ed25519 --head example.com --own example.net --text "hello"
 ```
 
 Default output is a BIND zone file on stdout.
@@ -95,22 +115,21 @@ prayer1 generate \
   --outdir zones
 ```
 
-`--outdir` writes one file per domain, because Cloudflare imports records into one zone at a time.
+`--outdir` writes one file per domain, because Cloudflare imports records into one zone at a time. The head file contains both `_prayer` and `_prayer-pqs` records.
 
-Print the public key and fingerprint for later pinning:
+Print the public keys and fingerprints for later pinning:
 
 ```
-prayer1 pubkey --key prayer.key
+prayer1 pubkey --key prayer.key --pq-key prayer-mldsa.key
 ```
 
 Verify live DNS:
 
 ```
-prayer1 verify --head example.com --pubkey '<base64 public key>'
-prayer1 verify --head example.com --fingerprint '<sha256 hex>'
+prayer1 verify --head example.com --pubkey '<ed25519>' --pq-pubkey '<mldsa>'
+prayer1 verify --head example.com --hybrid-fingerprint '<sha256 hex>'
 prayer1 verify --head example.com --dnssec
-prayer1 verify --head example.com --dnssec --doh https://cloudflare-dns.com/dns-query
-prayer1 verify --head example.com --dnssec --dot 1.1.1.1 --tls-name cloudflare-dns.com
+prayer1 verify --alg ed25519 --head example.com --pubkey '<ed25519>'
 ```
 
 `--dnssec` defaults to Cloudflare DNS-over-HTTPS. Use a resolver you trust.
@@ -119,17 +138,23 @@ prayer1 verify --head example.com --dnssec --dot 1.1.1.1 --tls-name cloudflare-d
 
 Cloudflare zone import **adds** records. It does not replace an existing record. If `_prayer.example.com` already exists and the new value differs, import can leave two TXT records at that name. `prayer1 verify` rejects that as ambiguous. Remove or edit the old record yourself before importing a replacement.
 
+Cloudflare limits checked for this layout:
+
+- each TXT character-string is at most 255 bytes
+- each DNS record is at most 4096 bytes in wire format
+- TXT records that share a name and type have a combined content limit of 8192 characters
+
 Cloudflare reads comments only when they are inline on the same line as the record, after `;`. Separate comment lines are ignored. With `--cf-comments`, BIND output uses TTL `1` (Cloudflare automatic TTL) and ends each record with a space and `cf_tags=`:
 
 ```
-_prayer.example.com. 1 IN TXT "v=prayer1; ..." ; [info/prayer1] TXT v=prayer1 Ed25519: signed link to owned domains cf_tags=
+_prayer.example.com. 1 IN TXT "v=prayer1; ..." ; [info/prayer1] TXT v=prayer1 hybrid: Ed25519 and ML-DSA-44 signed claim cf_tags=
 ```
 
 JSON uses Cloudflare's `comment` field. CSV adds a `comment` column. Without `--cf-comments`, BIND output is plain and uses TTL 3600.
 
 Comment pattern: `[category/service] TYPE detail: short explanation`. Comments stay on one line, at most 100 characters, and never include free text, keys, or signatures.
 
-See [Cloudflare: Import and export records](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/).
+See [Cloudflare: Import and export records](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/) and [DNS record types](https://developers.cloudflare.com/dns/manage-dns-records/reference/dns-record-types/).
 
 ## Development
 
