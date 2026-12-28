@@ -52,6 +52,8 @@ class VerifyReport:
 	domains: list[DomainReport] = field(default_factory=list)
 	notes: list[str] = field(default_factory=list)
 	success: bool = False
+	partial: bool = False
+	backpointers_authenticated: bool = False
 
 	def render(self) -> str:
 		lines = [
@@ -73,6 +75,10 @@ class VerifyReport:
 				),
 				f"pinned key: {self.pinned}",
 				f"dnssec (head): {self.dnssec_head}",
+				(
+					"back-pointers: "
+					+ ("DNSSEC-authenticated" if self.backpointers_authenticated else "not DNSSEC-authenticated")
+				),
 				"trust sources: " + (", ".join(self.trust_sources) if self.trust_sources else "none"),
 				"owned domains:",
 			]
@@ -85,6 +91,10 @@ class VerifyReport:
 			lines.append(f"note: {note}")
 		if self.success:
 			lines.append("result: success")
+		elif self.partial:
+			lines.append(
+				"result: partial (head claim authenticated, but back-pointers were not DNSSEC-authenticated)"
+			)
 		elif self.signature_ok and not self.trust_established:
 			lines.append(
 				"result: untrusted (signature is internally consistent, "
@@ -128,6 +138,10 @@ def verify_head(
 	head_n = normalize_domain(head)
 	if alg not in (ALG_HYBRID, ALG_ED25519):
 		raise PrayerError(f"unsupported algorithm: {alg}")
+	pin_requested = any([pubkey, fingerprint, pq_pubkey, pq_fingerprint, hybrid_fingerprint])
+	# Pinned keys authenticate the head claim, not unsigned back-pointers.
+	# When pins are given, check parked records with DNSSEC automatically.
+	parked_dnssec = dnssec or pin_requested
 	if lookup is None:
 
 		def lookup(owner: str) -> LookupResult:
@@ -138,6 +152,17 @@ def verify_head(
 				dot=dot,
 				tls_name=tls_name,
 			)
+
+		def parked_lookup(owner: str) -> LookupResult:
+			return lookup_owner(
+				owner,
+				dnssec=parked_dnssec,
+				doh=doh,
+				dot=dot,
+				tls_name=tls_name,
+			)
+	else:
+		parked_lookup = lookup
 
 	head_owner = record_name(head_n)
 	head_lookup = lookup(head_owner)
@@ -194,7 +219,6 @@ def verify_head(
 	pq_fp = pq_fingerprint_hex(pq_key_b64) if pq_key_b64 else None
 	hybrid_fp = hybrid_fingerprint_hex(record_key_b64, pq_key_b64) if pq_key_b64 is not None else None
 
-	pin_requested = any([pubkey, fingerprint, pq_pubkey, pq_fingerprint, hybrid_fingerprint])
 	pinned_status = "not provided"
 	pin_ok = False
 	if record_alg == ALG_HYBRID:
@@ -276,7 +300,13 @@ def verify_head(
 		notes.append("ML-DSA signature record DNSSEC status is insecure.")
 	if not dnssec:
 		notes.append(
-			"DNSSEC was not checked. Pass --dnssec to query a validating resolver over DoH or DoT."
+			"DNSSEC was not checked for the head claim. "
+			"Pass --dnssec to query a validating resolver over DoH or DoT."
+		)
+	if pin_requested and not dnssec:
+		notes.append(
+			"Pinned keys authenticate the head claim only. "
+			"Parked back-pointers are checked with DNSSEC automatically."
 		)
 	if alg == ALG_HYBRID:
 		notes.append(
@@ -288,7 +318,7 @@ def verify_head(
 	backpointers_ok = True
 	own = list(parsed["own"])
 	for domain in own:
-		item_lookup = lookup(record_name(domain))
+		item_lookup = parked_lookup(record_name(domain))
 		if item_lookup.dnssec == "failed" or item_lookup.rcode == "SERVFAIL":
 			raise PrayerError(f"DNSSEC or resolver failure looking up {record_name(domain)}")
 		try:
@@ -308,9 +338,9 @@ def verify_head(
 				)
 				continue
 			auth = "observed"
-			if dnssec and item_lookup.dnssec == "secure":
+			if item_lookup.dnssec == "secure":
 				auth = "dnssec-secure"
-			elif dnssec and item_lookup.dnssec == "insecure":
+			elif parked_dnssec and item_lookup.dnssec == "insecure":
 				auth = "observed without DNSSEC"
 			domain_reports.append(
 				DomainReport(
@@ -335,18 +365,40 @@ def verify_head(
 				)
 			)
 
-	if trust_sources == ["dnssec"]:
-		insecure_parked = [item.domain for item in domain_reports if item.dnssec != "secure"]
-		if insecure_parked:
-			trust_established = False
-			notes.append(
-				"DNSSEC is the only trust source, but these parked lookups were not secure: "
-				+ ", ".join(insecure_parked)
-			)
+	involved_secure = head_lookup.dnssec == "secure" and (
+		pq_lookup_status == "secure" if record_alg == ALG_HYBRID else True
+	)
+	backpointers_authenticated = backpointers_ok and all(
+		item.status == "back-pointer OK" and item.dnssec == "secure" for item in domain_reports
+	)
+	if dnssec and not involved_secure:
+		trust_established = False
+		notes.append("DNSSEC was requested, but not every head record was secure.")
+	if dnssec and not backpointers_authenticated:
+		notes.append("DNSSEC was requested, but not every parked back-pointer was secure.")
+	if pin_ok and not backpointers_authenticated:
+		notes.append(
+			"Pinned keys authenticate the head claim, but the parked back-pointers "
+			"were not DNSSEC-authenticated."
+		)
 
-	success = signature_ok and trust_established and backpointers_ok
+	success = (
+		signature_ok
+		and trust_established
+		and backpointers_ok
+		and backpointers_authenticated
+		and (involved_secure if dnssec else True)
+	)
 	if pin_requested and not pin_ok:
 		success = False
+	partial = (
+		not success
+		and not dnssec
+		and signature_ok
+		and pin_ok
+		and backpointers_ok
+		and not backpointers_authenticated
+	)
 
 	return VerifyReport(
 		head=head_n,
@@ -362,4 +414,6 @@ def verify_head(
 		domains=domain_reports,
 		notes=notes,
 		success=success,
+		partial=partial,
+		backpointers_authenticated=backpointers_authenticated,
 	)

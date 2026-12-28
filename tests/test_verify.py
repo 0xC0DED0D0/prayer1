@@ -54,6 +54,13 @@ def _lookup_map(mapping, dnssec="unchecked"):
 	return lookup
 
 
+def _secure_parked():
+	return {
+		"_prayer.example.net": "secure",
+		"_prayer.example.org": "secure",
+	}
+
+
 def _hybrid_map(head_value, pq_value, parked, include_pq=True):
 	mapping = {
 		"_prayer.example.com": [head_value],
@@ -77,7 +84,7 @@ def test_untrusted_without_pin_or_dnssec():
 
 def test_pinned_hybrid_keys_success():
 	key, pq_key, head_value, pq_value, parked = _hybrid_fixture()
-	lookup = _lookup_map(_hybrid_map(head_value, pq_value, parked))
+	lookup = _lookup_map(_hybrid_map(head_value, pq_value, parked), dnssec=_secure_parked())
 	report = verify_head(
 		"example.com",
 		pubkey=public_key_b64(key.public_key()),
@@ -85,18 +92,56 @@ def test_pinned_hybrid_keys_success():
 		lookup=lookup,
 	)
 	assert report.success is True
+	assert report.backpointers_authenticated is True
 	assert "pinned-key" in report.trust_sources
 
 
 def test_hybrid_fingerprint_pin_success():
 	key, pq_key, head_value, pq_value, parked = _hybrid_fixture()
-	lookup = _lookup_map(_hybrid_map(head_value, pq_value, parked))
+	lookup = _lookup_map(_hybrid_map(head_value, pq_value, parked), dnssec=_secure_parked())
 	report = verify_head(
 		"example.com",
 		hybrid_fingerprint=hybrid_fingerprint_hex(key.public_key(), pq_key.public_key()),
 		lookup=lookup,
 	)
 	assert report.success is True
+
+
+def test_pinned_keys_without_secure_backpointers_are_partial():
+	key, pq_key, head_value, pq_value, parked = _hybrid_fixture()
+	lookup = _lookup_map(_hybrid_map(head_value, pq_value, parked), dnssec="insecure")
+	report = verify_head(
+		"example.com",
+		pubkey=public_key_b64(key.public_key()),
+		pq_pubkey=pq_public_key_b64(pq_key.public_key()),
+		lookup=lookup,
+	)
+	assert report.signature_ok is True
+	assert report.success is False
+	assert report.partial is True
+	assert report.backpointers_authenticated is False
+	assert "partial" in report.render()
+
+
+def test_dnssec_requires_secure_parked_records():
+	key, pq_key, head_value, pq_value, parked = _hybrid_fixture()
+	status = {
+		"_prayer.example.com": "secure",
+		"_prayer-pqs.example.com": "secure",
+		"_prayer.example.net": "secure",
+		"_prayer.example.org": "insecure",
+	}
+	lookup = _lookup_map(_hybrid_map(head_value, pq_value, parked), dnssec=status)
+	report = verify_head(
+		"example.com",
+		dnssec=True,
+		pubkey=public_key_b64(key.public_key()),
+		pq_pubkey=pq_public_key_b64(pq_key.public_key()),
+		lookup=lookup,
+	)
+	assert report.success is False
+	assert report.partial is False
+	assert report.backpointers_authenticated is False
 
 
 def test_pinning_only_ed25519_is_incomplete_for_hybrid():
@@ -221,7 +266,8 @@ def test_ed25519_mode_still_verifies_legacy_records():
 			"_prayer.example.com": [head_value],
 			"_prayer.example.net": [parked],
 			"_prayer.example.org": [parked],
-		}
+		},
+		dnssec=_secure_parked(),
 	)
 	report = verify_head(
 		"example.com",
@@ -244,6 +290,20 @@ def test_ed25519_mode_refuses_hybrid_record():
 	)
 	assert report.success is False
 	assert any("hybrid" in note for note in report.notes)
+
+
+def test_unrelated_txt_at_same_name_is_ignored():
+	key, pq_key, head_value, pq_value, parked = _hybrid_fixture()
+	mapping = _hybrid_map(head_value, pq_value, parked)
+	mapping["_prayer.example.com"] = ["v=spf1 -all", head_value, "v=prayer10; ignored=yes"]
+	lookup = _lookup_map(mapping, dnssec=_secure_parked())
+	report = verify_head(
+		"example.com",
+		pubkey=public_key_b64(key.public_key()),
+		pq_pubkey=pq_public_key_b64(pq_key.public_key()),
+		lookup=lookup,
+	)
+	assert report.success is True
 
 
 def test_does_not_follow_chains():

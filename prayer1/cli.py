@@ -28,8 +28,10 @@ from prayer1.output import (
 	CLOUDFLARE_TTL,
 	DEFAULT_TTL,
 	FORMATS,
+	assert_safe_output_path,
 	make_records,
 	render,
+	write_output_file,
 	write_per_domain,
 )
 from prayer1.records import build_parked_record, sign_head_record, sign_hybrid_records
@@ -105,7 +107,13 @@ def build_parser() -> argparse.ArgumentParser:
 		help="write combined output to this file instead of stdout",
 	)
 
-	verify = sub.add_parser("verify", help="read DNS and report what was verified")
+	verify = sub.add_parser(
+		"verify",
+		help=(
+			"read DNS and report what was verified; pinned keys authenticate "
+			"the head claim, and parked back-pointers are then checked with DNSSEC"
+		),
+	)
 	verify.add_argument("--head", required=True, help="head domain to verify")
 	verify.add_argument(
 		"--alg",
@@ -127,7 +135,10 @@ def build_parser() -> argparse.ArgumentParser:
 	verify.add_argument(
 		"--dnssec",
 		action="store_true",
-		help="ask a validating resolver over DoH or DoT and report secure/insecure/failed",
+		help=(
+			"require a secure DNSSEC result for every involved record, "
+			"using a validating resolver over DoH or DoT"
+		),
 	)
 	verify.add_argument(
 		"--doh",
@@ -158,12 +169,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def cmd_generate(args: argparse.Namespace) -> int:
+	if args.output and args.outdir:
+		raise PrayerError("choose either --output or --outdir, not both")
 	head = normalize_domain(args.head)
 	own = [normalize_domain(item) for item in args.own]
 	if len(set(own)) != len(own):
 		raise PrayerError("duplicate --own domain")
 	if head in own:
 		raise PrayerError("head domain must not be listed in --own")
+	protected = [args.key]
+	if args.alg == ALG_HYBRID:
+		protected.append(args.pq_key)
+	if args.output:
+		assert_safe_output_path(args.output, protected)
 	private_key, created = load_or_create_private_key(args.key)
 	if created:
 		print(f"generated private key at {args.key} (mode 0600); keep it offline", file=sys.stderr)
@@ -214,13 +232,19 @@ def cmd_generate(args: argparse.Namespace) -> int:
 		pq_sig_value=pq_sig_value,
 	)
 	if args.outdir:
-		written = write_per_domain(records, args.format, args.cf_comments, args.outdir)
+		written = write_per_domain(
+			records,
+			args.format,
+			args.cf_comments,
+			args.outdir,
+			protected=protected,
+		)
 		for path in written:
 			print(path)
 		return 0
 	text = render(records, args.format, args.cf_comments)
 	if args.output:
-		Path(args.output).write_text(text, encoding="utf-8")
+		write_output_file(args.output, text, protected)
 	else:
 		sys.stdout.write(text)
 	return 0
