@@ -8,6 +8,7 @@ import dns.name
 from prayer1.errors import PrayerError
 
 RECORD_PREFIX = "_prayer"
+PQ_SIG_PREFIX = "_prayer-pqs"
 
 
 def normalize_domain(value: str) -> str:
@@ -40,6 +41,11 @@ def normalize_domain(value: str) -> str:
 def record_name(domain: str) -> str:
 	"""Owner name for a prayer1 TXT record."""
 	return f"{RECORD_PREFIX}.{normalize_domain(domain)}"
+
+
+def pq_sig_name(domain: str) -> str:
+	"""Owner name for the ML-DSA-44 signature TXT record."""
+	return f"{PQ_SIG_PREFIX}.{normalize_domain(domain)}"
 
 
 def fqdn(domain: str) -> str:

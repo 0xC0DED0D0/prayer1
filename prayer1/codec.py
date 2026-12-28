@@ -12,7 +12,13 @@ from prayer1.errors import PrayerError
 
 VERSION = "v=prayer1"
 DEFAULT_SET = "guardian"
+ALG_ED25519 = "ed25519"
+ALG_HYBRID = "hybrid"
 MAX_TXT_STRING = 255
+MAX_CLOUDFLARE_WIRE = 4096
+MLDSA44_PUBLIC_LEN = 1312
+MLDSA44_SIG_LEN = 2420
+MLDSA_CONTEXT = b"prayer1"
 PRINTABLE_ASCII = re.compile(r"^[\x20-\x7e]*$")
 FIELD_SPLIT = "; "
 
