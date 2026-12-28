@@ -2,10 +2,19 @@ import json
 
 import dns.name
 import dns.zone
+import pytest
 
 from prayer1.codec import join_txt_strings, split_txt_strings
 from prayer1.comments import comment_for
-from prayer1.output import Record, format_bind, parse_bind_txt, render, write_per_domain
+from prayer1.errors import PrayerError
+from prayer1.output import (
+	Record,
+	format_bind,
+	parse_bind_txt,
+	render,
+	write_output_file,
+	write_per_domain,
+)
 from prayer1.records import build_parked_record
 
 
@@ -100,6 +109,14 @@ def test_comment_length_and_language():
 			assert len(text) <= 100
 			assert "\n" not in text
 			assert not text.endswith(".")
+
+
+def test_write_output_refuses_private_key(tmp_path):
+	key = tmp_path / "prayer.key"
+	key.write_text("secret", encoding="utf-8")
+	with pytest.raises(PrayerError, match="private key"):
+		write_output_file(key, "zone", [key])
+	assert key.read_text(encoding="utf-8") == "secret"
 
 
 def test_hybrid_head_zone_file_keeps_both_records(tmp_path):

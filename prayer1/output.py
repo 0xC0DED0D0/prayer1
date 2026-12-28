@@ -11,7 +11,7 @@ from pathlib import Path
 
 from prayer1.codec import MAX_CLOUDFLARE_WIRE, join_txt_strings, split_txt_strings
 from prayer1.comments import comment_for
-from prayer1.domains import fqdn, normalize_domain, pq_sig_name, record_name
+from prayer1.domains import absolute_name, normalize_domain, pq_sig_name, record_name
 from prayer1.errors import PrayerError
 
 FORMATS = ("bind", "csv", "json")
@@ -67,7 +67,7 @@ def format_bind(records: list[Record], cf_comments: bool) -> str:
 	for record in records:
 		ensure_cloudflare_txt_limits(record)
 		quoted = " ".join(bind_quote(chunk) for chunk in record.strings)
-		line = f"{fqdn(record.owner)} {record.ttl} IN TXT {quoted}"
+		line = f"{absolute_name(record.owner)} {record.ttl} IN TXT {quoted}"
 		if cf_comments:
 			if not record.comment:
 				raise PrayerError("Cloudflare output requires a comment")
@@ -130,11 +130,31 @@ def file_extension(fmt: str) -> str:
 	return {"bind": "bind", "csv": "csv", "json": "json"}[fmt]
 
 
+def assert_safe_output_path(path: str | Path, protected: list[str | Path]) -> None:
+	"""Refuse to write zone output over a private key."""
+	target = Path(path)
+	target_resolved = target.resolve()
+	for item in protected:
+		protected_path = Path(item)
+		if not str(item):
+			continue
+		if target_resolved == protected_path.resolve():
+			raise PrayerError(f"refusing to overwrite private key {protected_path}")
+		if target.exists() and protected_path.exists() and target.samefile(protected_path):
+			raise PrayerError(f"refusing to overwrite private key {protected_path}")
+
+
+def write_output_file(path: str | Path, text: str, protected: list[str | Path]) -> None:
+	assert_safe_output_path(path, protected)
+	Path(path).write_text(text, encoding="utf-8")
+
+
 def write_per_domain(
 	records: list[Record],
 	fmt: str,
 	cf_comments: bool,
 	outdir: str | Path,
+	protected: list[str | Path] | None = None,
 ) -> list[Path]:
 	directory = Path(outdir)
 	directory.mkdir(parents=True, exist_ok=True)
@@ -142,8 +162,10 @@ def write_per_domain(
 	for record in records:
 		grouped.setdefault(normalize_domain(record.domain), []).append(record)
 	written: list[Path] = []
+	protected_paths = protected or []
 	for domain, domain_records in grouped.items():
 		path = directory / f"{domain}.{file_extension(fmt)}"
+		assert_safe_output_path(path, protected_paths)
 		path.write_text(render(domain_records, fmt, cf_comments), encoding="utf-8")
 		written.append(path)
 	return written

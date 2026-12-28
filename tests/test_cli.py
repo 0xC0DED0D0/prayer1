@@ -134,3 +134,93 @@ def test_pubkey_does_not_print_private_key(tmp_path, capsys):
 	assert "PRIVATE" not in out
 	assert key.read_text(encoding="utf-8") not in out
 	assert pq_key.read_text(encoding="utf-8") not in out
+
+
+def test_generate_rejects_invalid_domain(tmp_path, capsys):
+	code = main(
+		[
+			"generate",
+			"--head",
+			"example.com/evil",
+			"--own",
+			"example.net",
+			"--text",
+			"hello",
+			"--key",
+			str(tmp_path / "prayer.key"),
+			"--pq-key",
+			str(tmp_path / "prayer-mldsa.key"),
+		]
+	)
+	assert code == 2
+	assert "invalid domain" in capsys.readouterr().err
+
+
+def test_generate_rejects_output_and_outdir(tmp_path, capsys):
+	code = main(
+		[
+			"generate",
+			"--head",
+			"example.com",
+			"--own",
+			"example.net",
+			"--text",
+			"hello",
+			"--key",
+			str(tmp_path / "prayer.key"),
+			"--pq-key",
+			str(tmp_path / "prayer-mldsa.key"),
+			"--output",
+			str(tmp_path / "out.bind"),
+			"--outdir",
+			str(tmp_path / "zones"),
+		]
+	)
+	assert code == 2
+	assert "either --output or --outdir" in capsys.readouterr().err
+	assert not (tmp_path / "prayer.key").exists()
+
+
+def test_generate_refuses_to_overwrite_private_key(tmp_path, capsys):
+	key = tmp_path / "prayer.key"
+	pq_key = tmp_path / "prayer-mldsa.key"
+	assert (
+		main(
+			[
+				"generate",
+				"--head",
+				"example.com",
+				"--own",
+				"example.net",
+				"--text",
+				"hello",
+				"--key",
+				str(key),
+				"--pq-key",
+				str(pq_key),
+			]
+		)
+		== 0
+	)
+	capsys.readouterr()
+	original = key.read_text(encoding="utf-8")
+	code = main(
+		[
+			"generate",
+			"--head",
+			"example.com",
+			"--own",
+			"example.net",
+			"--text",
+			"hello",
+			"--key",
+			str(key),
+			"--pq-key",
+			str(pq_key),
+			"--output",
+			str(key),
+		]
+	)
+	assert code == 2
+	assert "private key" in capsys.readouterr().err
+	assert key.read_text(encoding="utf-8") == original
