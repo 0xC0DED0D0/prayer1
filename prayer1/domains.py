@@ -10,7 +10,6 @@ import dns.name
 from prayer1.errors import PrayerError
 
 RECORD_PREFIX = "_prayer"
-PQ_SIG_PREFIX = "_prayer-pqs"
 HOST_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 MAX_HOSTNAME = 253
 
@@ -38,7 +37,16 @@ def normalize_domain(value: str) -> str:
 		raise PrayerError(f"invalid domain {value!r}: {exc}") from exc
 	if name == dns.name.root:
 		raise PrayerError("domain must not be the DNS root")
-	normalized = name.to_text(omit_final_dot=True).lower()
+	try:
+		normalized = name.to_text(omit_final_dot=True).lower()
+	except UnicodeError as exc:
+		raise PrayerError(f"invalid domain {value!r}: {exc}") from exc
+	# dns.name may emit IDNA A-labels; encode remaining Unicode via IDNA.
+	if not normalized.isascii():
+		try:
+			normalized = text.encode("idna").decode("ascii").lower()
+		except UnicodeError as exc:
+			raise PrayerError(f"invalid domain {value!r}: {exc}") from exc
 	_validate_hostname(normalized, value)
 	return normalized
 
@@ -56,14 +64,12 @@ def _validate_hostname(normalized: str, original: str) -> None:
 			raise PrayerError(f"invalid hostname label in {original!r}")
 
 
-def record_name(domain: str) -> str:
+def record_name(domain: str, *, apex: bool = False) -> str:
 	"""Owner name for a prayer1 TXT record."""
-	return f"{RECORD_PREFIX}.{normalize_domain(domain)}"
-
-
-def pq_sig_name(domain: str) -> str:
-	"""Owner name for the ML-DSA-44 signature TXT record."""
-	return f"{PQ_SIG_PREFIX}.{normalize_domain(domain)}"
+	normalized = normalize_domain(domain)
+	if apex:
+		return normalized
+	return f"{RECORD_PREFIX}.{normalized}"
 
 
 def fqdn(domain: str) -> str:
@@ -72,7 +78,7 @@ def fqdn(domain: str) -> str:
 
 
 def absolute_name(name: str) -> str:
-	"""Absolute owner name. Allows the prayer1 underscore prefixes."""
+	"""Absolute owner name. Allows the prayer1 underscore prefix."""
 	text = name.strip().rstrip(".").lower()
 	if not text:
 		raise PrayerError("DNS name is empty")

@@ -1,157 +1,222 @@
+import json
+from io import StringIO
+
 from prayer1.cli import main
+from prayer1.dnslookup import LookupResult, TxtAnswer
 from prayer1.output import parse_bind_txt
+from prayer1.sources import bundled_prayers
+
+MICHAEL = (
+	"Sancte Michael Archangele, defende nos in praelio; "
+	"contra nequitiam et insidias diaboli esto praesidium. Amen."
+)
 
 
-def test_generate_bind_and_parse(tmp_path, capsys):
-	key = tmp_path / "prayer.key"
-	pq_key = tmp_path / "prayer-mldsa.key"
+def test_generate_prayer_bind(capsys):
 	code = main(
 		[
 			"generate",
-			"--head",
+			"--domain",
 			"example.com",
-			"--own",
-			"example.net",
-			"--own",
-			"example.org",
-			"--text",
-			"Sancte Michael; defende nos.",
-			"--key",
-			str(key),
-			"--pq-key",
-			str(pq_key),
-		]
-	)
-	assert code == 0
-	captured = capsys.readouterr()
-	assert "BEGIN" not in captured.out
-	assert "BEGIN" not in captured.err
-	assert key.exists()
-	assert pq_key.exists()
-	parsed = parse_bind_txt(captured.out)
-	owners = [item[0] for item in parsed]
-	assert "_prayer.example.com" in owners
-	assert "_prayer-pqs.example.com" in owners
-	assert "_prayer.example.net" in owners
-	head = next(item for item in parsed if item[0] == "_prayer.example.com")
-	assert head[2].startswith("v=prayer1;")
-	assert "alg=hybrid" in head[2]
-	assert "%3B" in head[2]
-
-
-def test_generate_ed25519_only(tmp_path, capsys):
-	key = tmp_path / "prayer.key"
-	code = main(
-		[
-			"generate",
-			"--head",
-			"example.com",
-			"--own",
-			"example.net",
-			"--text",
-			"hello",
-			"--alg",
-			"ed25519",
-			"--key",
-			str(key),
+			"--prayer",
+			"michael",
+			"--prefix",
+			"+JMJ+",
 		]
 	)
 	assert code == 0
 	parsed = parse_bind_txt(capsys.readouterr().out)
-	assert len(parsed) == 2
-	assert all(item[0] != "_prayer-pqs.example.com" for item in parsed)
+	assert parsed[0][0] == "_prayer.example.com"
+	assert parsed[0][2] == f"v=prayer1 +JMJ+ {MICHAEL}"
+	assert parsed[0][2].startswith("v=prayer1 ")
+	assert not parsed[0][2].startswith("v=spf1")
 
 
-def test_generate_cf_comments_outdir(tmp_path, capsys):
-	key = tmp_path / "prayer.key"
-	pq_key = tmp_path / "prayer-mldsa.key"
+def test_generate_text_and_stdin(monkeypatch, capsys):
+	assert main(["generate", "--domain", "example.com", "--text", "Kyrie,\n eleison."]) == 0
+	parsed = parse_bind_txt(capsys.readouterr().out)
+	assert parsed[0][2] == "v=prayer1 Kyrie, eleison."
+
+	monkeypatch.setattr("sys.stdin", StringIO("Ave Maria,\ngratia plena."))
+	assert main(["generate", "--domain", "example.net", "--stdin"]) == 0
+	parsed = parse_bind_txt(capsys.readouterr().out)
+	assert parsed[0][0] == "_prayer.example.net"
+	assert parsed[0][2] == "v=prayer1 Ave Maria, gratia plena."
+
+
+def test_generate_random_seed_is_reproducible(capsys):
+	args = ["generate", "--domain", "example.com", "--random", "--seed", "7"]
+	assert main(args) == 0
+	first = capsys.readouterr().out
+	assert main(args) == 0
+	second = capsys.readouterr().out
+	assert first == second
+	parsed = parse_bind_txt(first)
+	texts = {item.text for item in bundled_prayers()}
+	assert parsed[0][2][len("v=prayer1 ") :] in texts
+
+
+def test_generate_apex(capsys):
+	code = main(["generate", "--domain", "example.com", "--prayer", "kyrie", "--apex"])
+	assert code == 0
+	captured = capsys.readouterr()
+	assert "zone apex" in captured.err
+	parsed = parse_bind_txt(captured.out)
+	assert parsed[0][0] == "example.com"
+	assert parsed[0][2].startswith("v=prayer1 ")
+
+
+def test_generate_ascii_fold(capsys):
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--text",
+			"Kyrie eléison",
+			"--ascii-fold",
+		]
+	)
+	assert code == 0
+	parsed = parse_bind_txt(capsys.readouterr().out)
+	assert parsed[0][2] == "v=prayer1 Kyrie eleison"
+
+
+def test_generate_rejects_non_ascii_without_fold(capsys):
+	code = main(["generate", "--domain", "example.com", "--text", "Kyrie eléison"])
+	assert code == 2
+	assert "printable ASCII" in capsys.readouterr().err
+
+
+def test_generate_custom_source(tmp_path, capsys):
+	path = tmp_path / "custom.json"
+	path.write_text(
+		json.dumps(
+			[
+				{
+					"id": "peace",
+					"title": "Peace",
+					"lang": "en",
+					"text": "Grant us peace.",
+				}
+			]
+		),
+		encoding="utf-8",
+	)
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--prayer",
+			"peace",
+			"--source",
+			str(path),
+		]
+	)
+	assert code == 0
+	parsed = parse_bind_txt(capsys.readouterr().out)
+	assert parsed[0][2] == "v=prayer1 Grant us peace."
+
+
+def test_generate_https_source(monkeypatch, capsys):
+	payload = json.dumps(
+		[
+			{
+				"id": "https-peace",
+				"title": "Peace",
+				"lang": "en",
+				"text": "Grant us peace.",
+			}
+		]
+	).encode("utf-8")
+
+	class FakeResponse:
+		def read(self, size=-1):
+			return payload if size < 0 else payload[:size]
+
+		def geturl(self):
+			return "https://example.com/prayers.json"
+
+		def __enter__(self):
+			return self
+
+		def __exit__(self, *args):
+			return False
+
+	monkeypatch.setattr(
+		"prayer1.sources.urllib.request.urlopen",
+		lambda *args, **kwargs: FakeResponse(),
+	)
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--prayer",
+			"https-peace",
+			"--source",
+			"https://example.com/prayers.json",
+		]
+	)
+	assert code == 0
+	parsed = parse_bind_txt(capsys.readouterr().out)
+	assert parsed[0][2] == "v=prayer1 Grant us peace."
+
+
+def test_generate_cf_comments_ttl_and_outdir(tmp_path, capsys):
 	outdir = tmp_path / "zones"
 	code = main(
 		[
 			"generate",
-			"--head",
-			"example.com",
-			"--own",
-			"example.net",
-			"--text",
-			"hello",
-			"--key",
-			str(key),
-			"--pq-key",
-			str(pq_key),
+			"--domains",
+			"example.com,example.net",
+			"--prayer",
+			"gloria",
 			"--cf-comments",
 			"--comment-lang",
 			"sv",
 			"--outdir",
 			str(outdir),
-			"--format",
-			"bind",
 		]
 	)
 	assert code == 0
-	head_file = outdir / "example.com.bind"
-	text = head_file.read_text(encoding="utf-8")
+	text = (outdir / "example.com.bind").read_text(encoding="utf-8")
 	assert " 1 IN TXT " in text
-	assert "Ed25519 och ML-DSA-44 signerad claim" in text
-	assert "ML-DSA-44-signatur för huvudclaimen" in text
-	assert "_prayer-pqs.example.com." in text
+	assert "osignerad bönetext under _prayer" in text
 	assert text.rstrip().endswith("cf_tags=")
 	parsed = parse_bind_txt(text)
-	assert len(parsed) == 2
 	assert parsed[0][1] == 1
+	assert (outdir / "example.net.bind").exists()
 
 
-def test_pubkey_does_not_print_private_key(tmp_path, capsys):
-	key = tmp_path / "prayer.key"
-	pq_key = tmp_path / "prayer-mldsa.key"
-	assert (
-		main(
-			[
-				"generate",
-				"--head",
-				"example.com",
-				"--own",
-				"example.net",
-				"--text",
-				"hello",
-				"--key",
-				str(key),
-				"--pq-key",
-				str(pq_key),
-				"--output",
-				str(tmp_path / "out.bind"),
-			]
-		)
-		== 0
-	)
-	capsys.readouterr()
-	assert main(["pubkey", "--key", str(key), "--pq-key", str(pq_key)]) == 0
-	out = capsys.readouterr().out
-	assert "public key:" in out
-	assert "fingerprint:" in out
-	assert "ml-dsa public key:" in out
-	assert "hybrid fingerprint:" in out
-	assert "PRIVATE" not in out
-	assert key.read_text(encoding="utf-8") not in out
-	assert pq_key.read_text(encoding="utf-8") not in out
-
-
-def test_generate_rejects_invalid_domain(tmp_path, capsys):
+def test_generate_cf_comments_english_and_explicit_ttl(capsys):
 	code = main(
 		[
 			"generate",
-			"--head",
-			"example.com/evil",
-			"--own",
-			"example.net",
-			"--text",
-			"hello",
-			"--key",
-			str(tmp_path / "prayer.key"),
-			"--pq-key",
-			str(tmp_path / "prayer-mldsa.key"),
+			"--domain",
+			"example.com",
+			"--prayer",
+			"ave",
+			"--cf-comments",
+			"--comment-lang",
+			"en",
+			"--ttl",
+			"300",
+			"--format",
+			"json",
 		]
 	)
+	assert code == 0
+	payload = json.loads(capsys.readouterr().out)
+	assert payload[0]["ttl"] == 300
+	assert payload[0]["comment"].startswith("[info/prayer1] TXT ")
+	assert len(payload[0]["comment"]) <= 100
+	assert not payload[0]["comment"].endswith(".")
+
+
+def test_generate_rejects_invalid_domain(capsys):
+	code = main(["generate", "--domain", "example.com/evil", "--text", "Kyrie, eleison."])
 	assert code == 2
 	assert "invalid domain" in capsys.readouterr().err
 
@@ -160,16 +225,10 @@ def test_generate_rejects_output_and_outdir(tmp_path, capsys):
 	code = main(
 		[
 			"generate",
-			"--head",
+			"--domain",
 			"example.com",
-			"--own",
-			"example.net",
 			"--text",
-			"hello",
-			"--key",
-			str(tmp_path / "prayer.key"),
-			"--pq-key",
-			str(tmp_path / "prayer-mldsa.key"),
+			"Kyrie, eleison.",
 			"--output",
 			str(tmp_path / "out.bind"),
 			"--outdir",
@@ -178,49 +237,76 @@ def test_generate_rejects_output_and_outdir(tmp_path, capsys):
 	)
 	assert code == 2
 	assert "either --output or --outdir" in capsys.readouterr().err
-	assert not (tmp_path / "prayer.key").exists()
 
 
-def test_generate_refuses_to_overwrite_private_key(tmp_path, capsys):
-	key = tmp_path / "prayer.key"
-	pq_key = tmp_path / "prayer-mldsa.key"
-	assert (
-		main(
-			[
-				"generate",
-				"--head",
-				"example.com",
-				"--own",
-				"example.net",
-				"--text",
-				"hello",
-				"--key",
-				str(key),
-				"--pq-key",
-				str(pq_key),
-			]
+def test_list_bundled_and_json(capsys):
+	assert main(["list"]) == 0
+	out = capsys.readouterr().out
+	assert "michael" in out
+	assert "Sancte Michael Archangele" in out
+	assert main(["list", "--json"]) == 0
+	payload = json.loads(capsys.readouterr().out)
+	ids = {item["id"] for item in payload}
+	assert "michael" in ids
+	assert all({"id", "lang", "title", "bytes"} <= set(item) for item in payload)
+
+
+def test_read_ignores_unrelated_txt(monkeypatch, capsys):
+	value = f"v=prayer1 +JMJ+ {MICHAEL}"
+
+	def fake_query(owner):
+		assert owner == "_prayer.example.com"
+		return LookupResult(
+			owner=owner,
+			records=[
+				TxtAnswer("v=spf1 include:example.net ~all", 1),
+				TxtAnswer("v=prayer10 not a prayer1 record", 1),
+				TxtAnswer(value, 2),
+			],
+			rcode="NOERROR",
+			dnssec_ad=True,
 		)
-		== 0
-	)
-	capsys.readouterr()
-	original = key.read_text(encoding="utf-8")
-	code = main(
-		[
-			"generate",
-			"--head",
-			"example.com",
-			"--own",
-			"example.net",
-			"--text",
-			"hello",
-			"--key",
-			str(key),
-			"--pq-key",
-			str(pq_key),
-			"--output",
-			str(key),
-		]
-	)
-	assert code == 2
-	assert "private key" in capsys.readouterr().err
-	assert key.read_text(encoding="utf-8") == original
+
+	monkeypatch.setattr("prayer1.cli.query_txt", fake_query)
+	assert main(["read", "example.com"]) == 0
+	out = capsys.readouterr().out
+	assert f"text: +JMJ+ {MICHAEL}" in out
+	assert "chunks: 2" in out
+	assert "dnssec_ad: yes" in out
+	assert "v=spf1" not in out
+	assert "v=prayer10" not in out
+
+
+def test_lookup_alias_json_apex(monkeypatch, capsys):
+	value = "v=prayer1 Kyrie, eleison."
+
+	def fake_query(owner):
+		assert owner == "example.com"
+		return LookupResult(
+			owner=owner,
+			records=[TxtAnswer(value, 1)],
+			rcode="NOERROR",
+			dnssec_ad=False,
+		)
+
+	monkeypatch.setattr("prayer1.cli.query_txt", fake_query)
+	assert main(["lookup", "example.com", "--apex", "--json"]) == 0
+	payload = json.loads(capsys.readouterr().out)
+	assert payload["owner"] == "example.com"
+	assert payload["text"] == "Kyrie, eleison."
+	assert payload["chunks"] == 1
+	assert payload["dnssec_ad"] is False
+
+
+def test_read_missing_record(monkeypatch, capsys):
+	def fake_query(owner):
+		return LookupResult(
+			owner=owner,
+			records=[TxtAnswer("v=prayer10 leftover", 1)],
+			rcode="NOERROR",
+			dnssec_ad=False,
+		)
+
+	monkeypatch.setattr("prayer1.cli.query_txt", fake_query)
+	assert main(["read", "example.com"]) == 1
+	assert "no v=prayer1 TXT record" in capsys.readouterr().err

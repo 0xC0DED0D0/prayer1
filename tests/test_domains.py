@@ -12,8 +12,12 @@ def test_normalize_idna():
 	assert normalize_domain("Bücher.Example") == "xn--bcher-kva.example"
 
 
-def test_record_name_uses_prayer_prefix():
+def test_record_name_uses_prayer_prefix_by_default():
 	assert record_name("Example.COM.") == "_prayer.example.com"
+
+
+def test_record_name_apex():
+	assert record_name("Example.COM.", apex=True) == "example.com"
 
 
 def test_reject_empty_and_root():
@@ -34,6 +38,7 @@ def test_reject_empty_and_root():
 		"bad-.example.com",
 		"example..com",
 		"*.example.com",
+		"example.com evil",
 	],
 )
 def test_reject_invalid_hostnames(value):

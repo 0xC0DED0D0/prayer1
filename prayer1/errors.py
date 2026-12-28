@@ -2,4 +2,4 @@
 
 
 class PrayerError(Exception):
-	"""Invalid input, record, or verification state."""
+	"""Invalid input, record, or lookup state."""
