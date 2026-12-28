@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1 — 2026-12-28
+
+Review fixes for hostname checks, DNSSEC honesty, and output safety.
+
+- Reject invalid hostnames such as `example.com/evil`, `http://example.com`, `example.com:53`, `example.com@x`, and `-bad.example.com` when generating and when parsing records. IDNA names are still accepted.
+- Match `v=prayer1` exactly, so `v=prayer10` is not treated as a prayer1 record.
+- Ignore unrelated TXT records at the same name instead of failing the whole lookup.
+- With `--dnssec`, require a secure DNSSEC result for every involved record, including parked back-pointers.
+- When only pinned keys are given, DNSSEC-check parked back-pointers automatically. If the head claim is authenticated but the back-pointers are not, report `partial` and exit non-zero.
+- Reject combining `--output` and `--outdir`.
+- Refuse to write zone output over a private key file.
+
 ## 0.2.0 — 2026-12-28
 
 Proof-of-concept hybrid signatures.

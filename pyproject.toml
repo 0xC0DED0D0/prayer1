@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "prayer1"
-version = "0.2.0"
+version = "0.2.1"
 description = "Proof-of-concept CLI for signed DNS TXT ownership records"
 readme = "README.md"
 license = { text = "MIT" }

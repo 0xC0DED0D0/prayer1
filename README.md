@@ -15,7 +15,9 @@ Read this before treating a successful-looking check as proof of ownership.
 - DNSSEC can authenticate DNS answers, but only when `prayer1` asks a **trusted validating resolver over a protected connection** (DNS-over-HTTPS or DNS-over-TLS). The checker distinguishes `secure`, `insecure`, and `failed`, and it rejects `SERVFAIL`.
 - Without a complete pin and without a secure DNSSEC result, verification reports the records it saw and **does not** claim full success.
 - Default verification expects hybrid records. An Ed25519-only head record is rejected as a downgrade unless `--alg ed25519` is set. A hybrid record is never accepted as Ed25519-only.
-- Parked back-pointers are not covered by the head signatures. If DNSSEC is the only trust source, parked lookups and the ML-DSA signature lookup must also be `secure`.
+- Parked back-pointers are not covered by the head signatures. Pinned keys authenticate the head claim only.
+- If you pass pinned keys and do not pass `--dnssec`, `prayer1` still looks up parked back-pointers with DNSSEC over the default validating DoH resolver, or over `--doh` / `--dot` if you set one. Full success requires those back-pointers to be `secure`. If the head claim is authenticated but a back-pointer is not DNSSEC-secure, the result is `partial` and the exit status is non-zero.
+- If you pass `--dnssec`, every involved record must be DNSSEC-`secure`: the head claim, the ML-DSA signature record when the scheme is hybrid, and every parked back-pointer. An insecure parked lookup is a failure, even when the keys are pinned.
 - The checker does not follow `head=` chains. It only inspects the domains listed in the verified `own=` field.
 - Unsigned DNS on an unprotected path can be forged. Enable DNSSEC on the participating domains when the registry supports it.
 - The prayer1 signatures themselves can be post-quantum (ML-DSA-44 plus Ed25519). DNSSEC on most zones still uses classical algorithms, so a quantum attacker who can break DNSSEC could still forge DNS answers unless the keys are pinned out of band.
@@ -62,9 +64,11 @@ Tags are separated by `; ` (semicolon + space). Free text may contain semicolons
 
 ### Parsing rules
 
-- Domains are normalized to lowercase punycode with no trailing dot.
+- Domains are normalized to lowercase punycode with no trailing dot, then checked as hostnames: at least two LDH labels, no empty labels, and no `/`, `:`, `@`, or other URL punctuation.
 - Duplicate fields are rejected.
+- A prayer1 record must be exactly `v=prayer1` or start with `v=prayer1;`. Values such as `v=prayer10` are ignored.
 - More than one `v=prayer1` TXT RR at the same name is rejected as ambiguous.
+- Other TXT records at the same name are ignored, including values that are not printable ASCII.
 - Character-strings inside one TXT record are concatenated with no separator.
 - Separate TXT records are never concatenated.
 
@@ -115,7 +119,7 @@ prayer1 generate \
   --outdir zones
 ```
 
-`--outdir` writes one file per domain, because Cloudflare imports records into one zone at a time. The head file contains both `_prayer` and `_prayer-pqs` records.
+`--outdir` writes one file per domain, because Cloudflare imports records into one zone at a time. The head file contains both `_prayer` and `_prayer-pqs` records. `--output` and `--outdir` cannot be combined. Output files are never written over `prayer.key` or `prayer-mldsa.key`.
 
 Print the public keys and fingerprints for later pinning:
 
@@ -132,7 +136,7 @@ prayer1 verify --head example.com --dnssec
 prayer1 verify --alg ed25519 --head example.com --pubkey '<ed25519>'
 ```
 
-`--dnssec` defaults to Cloudflare DNS-over-HTTPS. Use a resolver you trust.
+`--dnssec` defaults to Cloudflare DNS-over-HTTPS and requires a secure result for every involved record. Use a resolver you trust. Pinning without `--dnssec` still DNSSEC-checks parked back-pointers; if those answers are not secure, verification reports `partial` and exits non-zero.
 
 ## Cloudflare import
 
