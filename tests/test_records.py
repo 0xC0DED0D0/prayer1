@@ -1,13 +1,17 @@
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA44PrivateKey
 
 from prayer1.errors import PrayerError
 from prayer1.records import (
 	build_parked_record,
 	parse_head_record,
 	parse_parked_record,
+	parse_pq_sig_record,
 	select_prayer_record,
 	sign_head_record,
+	sign_hybrid_records,
+	verify_pq_signature,
 )
 
 
@@ -51,3 +55,35 @@ def test_does_not_join_across_records():
 	values = ["v=prayer1; head=exam", "ple.com"]
 	selected = select_prayer_record(values, "_prayer.example.net")
 	assert selected == "v=prayer1; head=exam"
+
+
+def test_hybrid_sign_and_verify_both_algorithms():
+	key = Ed25519PrivateKey.generate()
+	pq_key = MLDSA44PrivateKey.generate()
+	head_value, pq_value = sign_hybrid_records(
+		"example.com",
+		["example.net"],
+		"hello; world",
+		key,
+		pq_key,
+	)
+	parsed = parse_head_record(head_value, "example.com")
+	assert parsed["alg"] == "hybrid"
+	assert parsed["ed25519_ok"] is True
+	pq_parsed = parse_pq_sig_record(pq_value)
+	assert verify_pq_signature(
+		parsed["pq_public_key"],
+		pq_parsed["signature"],
+		"example.com",
+		parsed["payload"],
+	)
+
+
+def test_hybrid_missing_kpq_rejected():
+	key = Ed25519PrivateKey.generate()
+	pq_key = MLDSA44PrivateKey.generate()
+	head_value, _pq_value = sign_hybrid_records("example.com", ["example.net"], "hello", key, pq_key)
+	# Drop the ML-DSA public key field to simulate a stripped hybrid record.
+	stripped = head_value.replace("; kpq=", "; missing=")
+	with pytest.raises(PrayerError):
+		parse_head_record(stripped, "example.com")

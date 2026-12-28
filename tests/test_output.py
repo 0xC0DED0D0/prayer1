@@ -95,8 +95,26 @@ def test_per_domain_files(tmp_path):
 
 def test_comment_length_and_language():
 	for lang in ("en", "sv"):
-		for role in ("head", "parked"):
+		for role in ("head", "head-hybrid", "pq-sig", "parked"):
 			text = comment_for(role, lang)
 			assert len(text) <= 100
 			assert "\n" not in text
 			assert not text.endswith(".")
+
+
+def test_hybrid_head_zone_file_keeps_both_records(tmp_path):
+	records = [
+		Record("example.com", "head", "v=prayer1; alg=hybrid", 3600),
+		Record(
+			"example.com",
+			"pq-sig",
+			"v=prayer1; alg=hybrid; spq=abc",
+			3600,
+			owner_name="_prayer-pqs.example.com",
+		),
+	]
+	written = write_per_domain(records, "bind", False, tmp_path)
+	assert [path.name for path in written] == ["example.com.bind"]
+	text = (tmp_path / "example.com.bind").read_text(encoding="utf-8")
+	assert "_prayer.example.com." in text
+	assert "_prayer-pqs.example.com." in text
