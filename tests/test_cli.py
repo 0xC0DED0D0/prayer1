@@ -329,9 +329,115 @@ def test_read_ignores_empty_prayer_text(monkeypatch, capsys):
 	assert "no v=prayer1 TXT record" in capsys.readouterr().err
 
 
-def test_version_is_0_3_0(capsys):
+def test_generate_warns_when_txt_exceeds_255_bytes(capsys):
+	text = "Long prayer text. " * 30
+	code = main(["generate", "--domain", "example.com", "--text", text])
+	assert code == 0
+	captured = capsys.readouterr()
+	assert "/ 255 bytes" in captured.err
+	assert (
+		"Don't overdo it: keep it to one TXT record (<= 255 bytes) rather than bloating DNS"
+		in captured.err
+	)
+	assert "suggested excerpt" in captured.err
+	assert "--fit" in captured.err
+	parsed = parse_bind_txt(captured.out)
+	assert len(parsed[0][2].encode("ascii")) > 255
+	assert parsed[0][2].startswith("v=prayer1 ")
+
+
+def test_generate_fit_emits_single_unsplit_string(capsys):
+	text = "Long prayer text. " * 30
+	code = main(["generate", "--domain", "example.com", "--text", text, "--fit"])
+	assert code == 0
+	captured = capsys.readouterr()
+	assert "--fit shortened" in captured.err
+	parsed = parse_bind_txt(captured.out)
+	assert len(parsed[0][2].encode("ascii")) <= 255
+	assert parsed[0][2].count('"') == 0
+	assert parsed[0][2].startswith("v=prayer1 ")
+	assert parsed[0][2].endswith(".")
+
+
+def test_generate_fit_counts_prefix_in_255_byte_limit(capsys):
+	text = "Ave Maria, gratia plena. " * 10
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--text",
+			text,
+			"--prefix",
+			"+JMJ+",
+			"--fit",
+		]
+	)
+	assert code == 0
+	parsed = parse_bind_txt(capsys.readouterr().out)
+	assert parsed[0][2].startswith("v=prayer1 +JMJ+ ")
+	assert len(parsed[0][2].encode("ascii")) <= 255
+
+
+def test_generate_wikisource(monkeypatch, capsys):
+	def fake_fetch(title):
+		assert title == "Angele Dei"
+		return "Angele Dei, qui custos es mei, me, tibi commissum pietate superna."
+
+	monkeypatch.setattr("prayer1.cli.fetch_wikisource_text", fake_fetch)
+	code = main(["generate", "--domain", "example.com", "--wikisource", "Angele Dei"])
+	assert code == 0
+	parsed = parse_bind_txt(capsys.readouterr().out)
+	assert parsed[0][2] == (
+		"v=prayer1 Angele Dei, qui custos es mei, me, tibi commissum pietate superna."
+	)
+
+
+def test_generate_wikisource_http_is_mocked(monkeypatch, capsys):
+	from tests.test_wikisource import ANGELE_WIKITEXT, _api_payload, _FakeResponse
+
+	payload = _api_payload("Angele Dei", ANGELE_WIKITEXT)
+
+	def fake_urlopen(request, timeout=None, context=None):
+		assert "la.wikisource.org" in request.full_url
+		return _FakeResponse(payload)
+
+	monkeypatch.setattr("prayer1.wikisource.urllib.request.urlopen", fake_urlopen)
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--wikisource",
+			"Angele Dei",
+			"--fit",
+		]
+	)
+	assert code == 0
+	parsed = parse_bind_txt(capsys.readouterr().out)
+	assert parsed[0][2].startswith("v=prayer1 Angele Dei")
+	assert len(parsed[0][2].encode("ascii")) <= 255
+
+
+def test_generate_wikisource_rejects_source_combination(capsys):
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--wikisource",
+			"Angele Dei",
+			"--source",
+			"prayers.json",
+		]
+	)
+	assert code == 2
+	assert "either --wikisource or --source" in capsys.readouterr().err
+
+
+def test_version_is_0_4_0(capsys):
 	try:
 		main(["--version"])
 	except SystemExit as exc:
 		assert exc.code == 0
-	assert "0.3.0" in capsys.readouterr().out
+	assert "0.4.0" in capsys.readouterr().out

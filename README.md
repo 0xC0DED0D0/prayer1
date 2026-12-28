@@ -1,6 +1,6 @@
 # prayer1
 
-`prayer1` is a small Python CLI that generates and reads unsigned prayer DNS TXT records. Version 0.3.0 refocuses the tool on that single job. Domain chaining, signatures, and key management now live in the separate `domkin` project.
+`prayer1` is a small Python CLI that generates and reads unsigned prayer DNS TXT records. Version 0.4.0 keeps that single job, recommends one 255-byte TXT string, and expands the Latin prayer library. Domain chaining, signatures, and key management now live in the separate `domkin` project.
 
 The tool writes zone files and reads DNS. It never changes DNS, never asks for registrar credentials, and never publishes keys.
 
@@ -27,6 +27,9 @@ Rules:
 - Prayer text is printable ASCII by default. Control characters, double quotes, backslashes, and non-ASCII are rejected. `--ascii-fold` transliterates common Latin accents and ligatures to ASCII first.
 - Newlines and runs of whitespace collapse to single spaces.
 - Each TXT character-string is at most 255 bytes. Adjacent strings are concatenated with no added space.
+- Prefer **one** TXT character-string of at most 255 bytes for the whole value `v=prayer1 ...`, including any `--prefix`. RFC 1035 allows longer TXT records by splitting, but a single string is the recommended size.
+- If a generated value exceeds 255 bytes, `prayer1 generate` still emits a split record for compatibility and prints a stderr warning with the exact byte count, a shortened excerpt, and a `--fit` hint.
+- `--fit` applies that excerpt automatically so the published value stays within 255 bytes.
 - Each record stays within 4096 bytes in DNS wire format, matching Cloudflare's TXT record limit.
 
 ## Owner name
@@ -44,6 +47,7 @@ Prayer text can come from:
 1. `--text "..."` or `--stdin`
 2. The bundled public-domain library in `prayer1/data/prayers.json`
 3. A custom JSON file or HTTPS URL passed as `--source`
+4. A Latin Wikisource page title passed as `--wikisource`
 
 `--source` adds prayers and overrides bundled entries with the same `id`. HTTPS fetches use the Python standard library, require TLS, time out, and reject oversized responses.
 
@@ -64,10 +68,16 @@ A prayer library is either a JSON array or an object with a `prayers` array. Eac
 - `title`: short display name
 - `lang`: language tag such as `la` or `en`
 - `text`: printable ASCII prayer text
+- `source`: optional source URL
+- `attribution`: optional source attribution
 
 Anyone can host that JSON over HTTPS and pass the URL to `--source`.
 
-The bundled library contains short traditional Latin prayers, including `michael`, `pater`, `ave`, `gloria`, `sub-tuum`, `anima-christi`, `salve-regina`, `veni-creator`, `angele-dei`, `requiem`, `de-profundis`, `memorare`, and `kyrie`.
+The original bundled ids remain available: `michael`, `pater`, `ave`, `gloria`, `sub-tuum`, `anima-christi`, `salve-regina`, `veni-creator`, `angele-dei`, `requiem`, `de-profundis`, `memorare`, and `kyrie`.
+
+Version 0.4.0 adds a curated selection of public-domain Latin prayers from [Latin Wikisource, Categoria:Precationes christianae](https://la.wikisource.org/wiki/Categoria:Precationes_christianae), including `actus-caritatis`, `actus-fidei`, `actus-spei`, `actus-contritionis`, `ave-verum-corpus`, `oratio-fatimae`, `oremus-pro-pontifice`, `signum-crucis`, and `tantum-ergo`. Duplicate editions, index pages, and multi-kilobyte works such as `Psalterium majus`, `Ordinarium missae`, and `Litaniae Sanctorum` are omitted. Bundled texts are normalized to printable ASCII. Where a Wikisource page is the source, `prayers.json` records the page URL and attribution.
+
+`--wikisource TITLE` fetches `https://la.wikisource.org/w/api.php` with a polite User-Agent, strips wikitext and HTML, and folds the result to printable ASCII. It is mutually exclusive with `--prayer`, `--text`, `--stdin`, and `--random`.
 
 ## Install
 
@@ -90,6 +100,8 @@ Generate a BIND record at `_prayer.example.com`:
 
 ```
 prayer1 generate --domain example.com --prayer michael --prefix "+JMJ+"
+prayer1 generate --domain example.com --prayer adoro-te-devote --fit
+prayer1 generate --domain example.com --wikisource "Angele Dei" --fit
 ```
 
 Default output:
@@ -163,7 +175,7 @@ See [Cloudflare: Import and export records](https://developers.cloudflare.com/dn
 ```
 python3 -m pip install -e ".[dev]"
 python3 -m pytest
-python3 -m ruff check prayer1 tests
+python3 -m ruff check .
 python3 -m ruff format --check prayer1 tests
 ```
 

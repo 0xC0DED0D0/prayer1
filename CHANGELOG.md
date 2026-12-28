@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0] - 2026-12-28
+
+Keep prayer TXT records to one 255-byte string when possible, and expand the Latin prayer library.
+
+- Treat 255 bytes as the recommended maximum for the full `v=prayer1 ...` TXT value, including any `--prefix`.
+- Warn on stderr when a generated value exceeds 255 bytes, show the exact count, suggest a shortened excerpt, and hint `--fit`.
+- Add `--fit` to `prayer1 generate` so the emitted record is a single unsplit TXT character-string.
+- Keep multi-string TXT splitting for values longer than 255 bytes when `--fit` is not set.
+- Add a deterministic shortening helper that prefers the first stanza, then a sentence boundary, then a clause boundary, then a word boundary plus an ellipsis.
+- Expand the bundled library with public-domain Latin prayers from Latin Wikisource `Categoria:Precationes christianae`, while keeping the original 13 prayer ids.
+- Add `--wikisource <title>` to fetch, clean, and ASCII-fold a Latin Wikisource page with the Python standard library.
+
 ## [0.3.0] - 2026-12-28
 
 Refocus `prayer1` as a simple CLI for unsigned prayer DNS TXT records.

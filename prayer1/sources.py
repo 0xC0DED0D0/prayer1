@@ -12,12 +12,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from prayer1 import __version__
 from prayer1.codec import collapse_whitespace, require_record_ascii
 from prayer1.errors import PrayerError
 
 MAX_SOURCE_BYTES = 256 * 1024
 SOURCE_TIMEOUT = 10.0
-USER_AGENT = "prayer1/0.3.0"
+USER_AGENT = f"prayer1/{__version__} (https://github.com/0xC0DED0D0/prayer1; DNS TXT prayer CLI)"
 ID_PATTERN_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-")
 
 
@@ -27,19 +28,26 @@ class Prayer:
 	title: str
 	lang: str
 	text: str
+	source: str | None = None
+	attribution: str | None = None
 
 	@property
 	def byte_length(self) -> int:
 		return len(self.text.encode("utf-8"))
 
 	def as_dict(self) -> dict[str, str | int]:
-		return {
+		payload: dict[str, str | int] = {
 			"id": self.id,
 			"title": self.title,
 			"lang": self.lang,
 			"text": self.text,
 			"bytes": self.byte_length,
 		}
+		if self.source:
+			payload["source"] = self.source
+		if self.attribution:
+			payload["attribution"] = self.attribution
+		return payload
 
 
 def bundled_prayers() -> list[Prayer]:
@@ -150,6 +158,8 @@ def _parse_entry(entry: Any, *, origin: str, index: int) -> Prayer:
 	title = collapse_whitespace(_require_string(entry["title"], "title", origin, index))
 	lang = _require_string(entry["lang"], "lang", origin, index).strip().lower()
 	text = collapse_whitespace(_require_string(entry["text"], "text", origin, index))
+	source = _optional_string(entry.get("source"), "source", origin, index)
+	attribution = _optional_string(entry.get("attribution"), "attribution", origin, index)
 	if not prayer_id or any(char not in ID_PATTERN_CHARS for char in prayer_id):
 		raise PrayerError(f"prayer id {prayer_id!r} in {origin} is invalid")
 	if prayer_id.startswith("-") or prayer_id.endswith("-") or "--" in prayer_id:
@@ -162,13 +172,31 @@ def _parse_entry(entry: Any, *, origin: str, index: int) -> Prayer:
 		raise PrayerError(f"prayer {prayer_id!r} in {origin} has empty text")
 	require_record_ascii(text, f"prayer {prayer_id!r} text")
 	require_record_ascii(title, f"prayer {prayer_id!r} title")
-	return Prayer(id=prayer_id, title=title, lang=lang, text=text)
+	if source:
+		require_record_ascii(source, f"prayer {prayer_id!r} source")
+	if attribution:
+		require_record_ascii(attribution, f"prayer {prayer_id!r} attribution")
+	return Prayer(
+		id=prayer_id,
+		title=title,
+		lang=lang,
+		text=text,
+		source=source,
+		attribution=attribution,
+	)
 
 
 def _require_string(value: Any, field: str, origin: str, index: int) -> str:
 	if not isinstance(value, str):
 		raise PrayerError(f"prayer entry {index} in {origin} has a non-string {field}")
 	return value
+
+
+def _optional_string(value: Any, field: str, origin: str, index: int) -> str | None:
+	if value is None:
+		return None
+	text = collapse_whitespace(_require_string(value, field, origin, index))
+	return text or None
 
 
 def prayer_by_id(prayers: list[Prayer], prayer_id: str) -> Prayer:

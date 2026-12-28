@@ -8,7 +8,7 @@ import random
 import sys
 
 from prayer1 import __version__
-from prayer1.codec import prayer_text_from_value
+from prayer1.codec import MAX_TXT_STRING, ascii_fold, prayer_text_from_value, prepare_text
 from prayer1.dnslookup import query_txt
 from prayer1.domains import normalize_domain, record_name
 from prayer1.errors import PrayerError
@@ -22,7 +22,9 @@ from prayer1.output import (
 	write_per_domain,
 )
 from prayer1.records import build_prayer_record, select_prayer_record
+from prayer1.shorten import fits_single_txt_string, overflow_warning, shorten_prayer_text
 from prayer1.sources import load_prayers, prayer_by_id
+from prayer1.wikisource import fetch_wikisource_text
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -60,6 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
 		action="store_true",
 		help="choose a random prayer from the bundled library or --source",
 	)
+	source.add_argument(
+		"--wikisource",
+		metavar="TITLE",
+		help="fetch a Latin Wikisource page title, for example 'Angele Dei'",
+	)
 	generate.add_argument(
 		"--seed",
 		type=int,
@@ -82,6 +89,11 @@ def build_parser() -> argparse.ArgumentParser:
 		"--ascii-fold",
 		action="store_true",
 		help="transliterate accents and ligatures to ASCII",
+	)
+	generate.add_argument(
+		"--fit",
+		action="store_true",
+		help="shorten the prayer so the TXT value fits in one 255-byte string",
 	)
 	generate.add_argument(
 		"--format",
@@ -161,15 +173,51 @@ def collect_domains(args: argparse.Namespace) -> list[str]:
 def resolve_prayer_text(args: argparse.Namespace) -> str:
 	if args.seed is not None and not args.random:
 		raise PrayerError("--seed is only valid with --random")
+	if args.wikisource and args.source:
+		raise PrayerError("choose either --wikisource or --source, not both")
 	if args.text is not None:
 		return args.text
 	if args.stdin:
 		return sys.stdin.read()
+	if args.wikisource:
+		return fetch_wikisource_text(args.wikisource)
 	prayers = load_prayers(args.source)
 	if args.prayer:
 		return prayer_by_id(prayers, args.prayer).text
 	rng = random.Random(args.seed) if args.seed is not None else random.Random()
 	return rng.choice(prayers).text
+
+
+def _fit_or_warn(
+	text: str,
+	*,
+	prefix: str | None,
+	ascii_fold_enabled: bool,
+	fit: bool,
+) -> str:
+	measured = ascii_fold(text) if ascii_fold_enabled else text
+	prepared_prefix = None
+	if prefix is not None:
+		prepared_prefix = prepare_text(prefix, ascii_fold_enabled=ascii_fold_enabled, what="prefix")
+	try:
+		measured.encode("ascii")
+		if prepared_prefix is not None:
+			prepared_prefix.encode("ascii")
+	except UnicodeEncodeError:
+		return text
+	if fit:
+		short = shorten_prayer_text(measured, prefix=prepared_prefix)
+		if not fits_single_txt_string(measured, prepared_prefix):
+			fitted = build_prayer_record(short, prefix=prepared_prefix, ascii_fold=False)
+			fitted_len = len(fitted.encode("ascii"))
+			print(
+				f"note: --fit shortened the TXT value to {fitted_len} / {MAX_TXT_STRING} bytes",
+				file=sys.stderr,
+			)
+		return short
+	if not fits_single_txt_string(measured, prepared_prefix):
+		print(overflow_warning(measured, prefix=prepared_prefix), file=sys.stderr)
+	return text
 
 
 def resolve_ttl(args: argparse.Namespace) -> int:
@@ -189,6 +237,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
 		raise PrayerError("choose either --output or --outdir, not both")
 	domains = collect_domains(args)
 	text = resolve_prayer_text(args)
+	text = _fit_or_warn(text, prefix=args.prefix, ascii_fold_enabled=args.ascii_fold, fit=args.fit)
 	value = build_prayer_record(text, prefix=args.prefix, ascii_fold=args.ascii_fold)
 	ttl = resolve_ttl(args)
 	if args.apex:
@@ -221,15 +270,19 @@ def cmd_generate(args: argparse.Namespace) -> int:
 def cmd_list(args: argparse.Namespace) -> int:
 	prayers = load_prayers(args.source)
 	if args.json:
-		payload = [
-			{
+		payload = []
+		for item in prayers:
+			entry = {
 				"id": item.id,
 				"lang": item.lang,
 				"title": item.title,
 				"bytes": item.byte_length,
 			}
-			for item in prayers
-		]
+			if item.source:
+				entry["source"] = item.source
+			if item.attribution:
+				entry["attribution"] = item.attribution
+			payload.append(entry)
 		sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
 		return 0
 	id_width = max(len("id"), max(len(item.id) for item in prayers))

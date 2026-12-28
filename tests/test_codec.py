@@ -21,6 +21,8 @@ def test_collapse_whitespace_and_newlines():
 def test_ascii_fold_transliterates_latin_accents():
 	assert ascii_fold("Kyrie eléison") == "Kyrie eleison"
 	assert ascii_fold("Æterna") == "AEterna"
+	assert ascii_fold("pǽnitet") == "paenitet"
+	assert ascii_fold("sǽcula") == "saecula"
 
 
 def test_prepare_text_rejects_non_ascii_without_fold():
