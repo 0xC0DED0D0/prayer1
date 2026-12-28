@@ -20,6 +20,8 @@ _FOLD_MAP = str.maketrans(
 	{
 		"Æ": "AE",
 		"æ": "ae",
+		"Ǽ": "AE",
+		"ǽ": "ae",
 		"Œ": "OE",
 		"œ": "oe",
 		"Ø": "O",
@@ -46,7 +48,9 @@ def ascii_fold(text: str) -> str:
 	"""Transliterate common Latin accents and ligatures to ASCII."""
 	mapped = text.translate(_FOLD_MAP)
 	decomposed = unicodedata.normalize("NFKD", mapped)
-	return "".join(char for char in decomposed if not unicodedata.combining(char))
+	stripped = "".join(char for char in decomposed if not unicodedata.combining(char))
+	# NFKD can expose ligatures such as ǽ -> æ + acute; fold those too.
+	return stripped.translate(_FOLD_MAP)
 
 
 def prepare_text(text: str, *, ascii_fold_enabled: bool, what: str) -> str:

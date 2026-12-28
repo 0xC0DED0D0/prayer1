@@ -1,80 +1,296 @@
 [
   {
+    "id": "actus-caritatis",
+    "title": "Actus caritatis",
+    "lang": "la",
+    "text": "Domine Deus, amo te super omnia et proximum meum propter te, quia tu es summum, infinitum, et perfectissimum bonum, omni dilectione dignum. In hac caritate vivere et mori statuo. Amen.",
+    "source": "https://la.wikisource.org/wiki/Actus_caritatis",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "actus-contritionis",
+    "title": "Actus contritionis",
+    "lang": "la",
+    "text": "Deus meus, ex toto corde paenitet me omnium meorum peccatorum, eaque detestor, quia peccando, non solum poenas a te iuste statutas promeritus sum, sed praesertim quia offendi te, summum bonum, ac dignum qui super omnia diligaris. Ideo firmiter propono, adiuvante gratia tua, de cetero me non peccaturum peccandique occasiones proximas fugiturum. Amen.",
+    "source": "https://la.wikisource.org/wiki/Actus_contritionis",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "actus-fidei",
+    "title": "Actus fidei",
+    "lang": "la",
+    "text": "Domine Deus, firma fide credo et confiteor omnia et singula quae sancta Ecclesia Catholica proponit, quia tu, Deus, ea omnia revelasti, qui es aeterna veritas et sapientia quae nec fallere nec falli potest. In hac fide vivere et mori statuo. Amen.",
+    "source": "https://la.wikisource.org/wiki/Actus_fidei",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "actus-spei",
+    "title": "Actus spei",
+    "lang": "la",
+    "text": "Domine Deus, spero per gratiam tuam remissionem omnium peccatorum, et post hanc vitam aeternam felicitatem me esse consecuturum: quia tu promisisti, qui es infinite potens, fidelis, benignus, et misericors. In hac spe vivere et mori statuo. Amen.",
+    "source": "https://la.wikisource.org/wiki/Actus_spei",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "adoro-te-devote",
+    "title": "Adoro te devote",
+    "lang": "la",
+    "text": "Adoro te devote, latens Deitas, Quae sub his figuris vere latitas: Tibi se cor meum totum subiicit, Quia te contemplans totum deficit. Visus, tactus, gustus in te fallitur, Sed auditu solo tuto creditur. Credo quidquid dixit Dei Filius: Nil hoc verbo Veritatis verius. In cruce latebat sola Deitas, At hic latet simul et humanitas; Ambo tamen credens atque confitens, Peto quod petivit latro paenitens. Plagas, sicut Thomas, non intueor; Deum tamen meum te confiteor. Fac me tibi semper magis credere, In te spem habere, te diligere. O memoriale mortis Domini! Panis vivus, vitam praestans homini! Praesta meae menti de te vivere Et te illi semper dulce sapere. Pie pellicane, Iesu Domine, Me immundum munda tuo sanguine. Cuius una stilla salvum facere Totum mundum quit ab omni scelere. Iesu, quem velatum nunc aspicio, Oro fiat illud quod tam sitio; Ut te revelata cernens facie, Visu sim beatus tuae gloriae. Amen",
+    "source": "https://la.wikisource.org/wiki/Adoro_te_devote",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "agnus-dei",
+    "title": "Agnus Dei",
+    "lang": "la",
+    "text": "Agnus Dei, qui tollis peccata mundi: miserere nobis. Agnus Dei, qui tollis peccata mundi: miserere nobis. Agnus Dei, qui tollis peccata mundi: dona nobis pacem.",
+    "source": "https://la.wikisource.org/wiki/Agnus_Dei",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "alma-redemptoris-mater",
+    "title": "Alma Redemptoris Mater",
+    "lang": "la",
+    "text": "Alma Redemptoris Mater, quae pervia caeli porta manes, et stella maris, succurre cadenti surgere qui curat populo: Tu quae genuisti, natura mirante, tuum sanctum Genitorem, Virgo prius ac posterius, Gabrielis ab ore sumens illud Ave, peccatorum miserere.",
+    "source": "https://la.wikisource.org/wiki/Alma_Redemptoris_Mater",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
     "id": "angele-dei",
     "title": "Angele Dei",
     "lang": "la",
-    "text": "Angele Dei, qui custos es mei, me, tibi commissum pietate superna, hodie illumina, custodi, rege, et guberna. Amen."
+    "text": "Angele Dei, qui custos es mei, me, tibi commissum pietate superna, hodie illumina, custodi, rege, et guberna. Amen.",
+    "source": "https://la.wikisource.org/wiki/Angele_Dei",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "angelus-domini",
+    "title": "Angelus Domini",
+    "lang": "la",
+    "text": "Angelus Domini nuntiavit Mariae. Et concepit de Spiritu Sancto. Ave, Maria... Ecce ancilla Domini. Fiat mihi secundum verbum tuum. Ave, Maria... Et Verbum caro factum est. Et habitavit in nobis. Ave, Maria... Ora pro nobis, sancta Dei genetrix. Ut digni efficiamur promissionibus Christi. Oremus. Gratiam tuam, quaesumus, Domine, mentibus nostris infunde; ut qui, Angelo nuntiante, Christi Filii tui incarnationem cognovimus, per passionem eius et crucem, ad resurrectionis gloriam perducamur. Per eundem Christum Dominum nostrum. Amen. Gloria Patri...",
+    "source": "https://la.wikisource.org/wiki/Angelus_Domini",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "anima-christi",
     "title": "Anima Christi",
     "lang": "la",
-    "text": "Anima Christi, sanctifica me. Corpus Christi, salva me. Sanguis Christi, inebria me. Aqua lateris Christi, lava me. Passio Christi, conforta me. O bone Iesu, exaudi me. Intra tua vulnera absconde me. Ne permittas me separari a te. Ab hoste maligno defende me. In hora mortis meae voca me. Et iube me venire ad te, ut cum Sanctis tuis laudem te in saecula saeculorum. Amen."
+    "text": "Anima Christi, sanctifica me. Corpus Christi, salva me. Sanguis Christi, inebria me. Aqua lateris Christi, lava me. Passio Christi, conforta me. O bone Iesu, exaudi me. Intra tua vulnera absconde me. Ne permittas me separari a te. Ab hoste maligno defende me. In hora mortis meae voca me. Et iube me venire ad te, ut cum Sanctis tuis laudem te in saecula saeculorum. Amen.",
+    "source": "https://la.wikisource.org/wiki/Anima_Christi",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "aufer-a-nobis",
+    "title": "Aufer a nobis",
+    "lang": "la",
+    "text": "Aufer a nobis, quaesumus, Domine, iniquitates nostras: ut ad Sancta sanctorum puris mereamur mentibus introire. Per Christum Dominum nostrum. Amen.",
+    "source": "https://la.wikisource.org/wiki/Aufer_a_nobis",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "ave",
     "title": "Ave Maria",
     "lang": "la",
-    "text": "Ave Maria, gratia plena, Dominus tecum. Benedicta tu in mulieribus, et benedictus fructus ventris tui, Iesus. Sancta Maria, Mater Dei, ora pro nobis peccatoribus, nunc et in hora mortis nostrae. Amen."
+    "text": "Ave Maria, gratia plena, Dominus tecum. Benedicta tu in mulieribus, et benedictus fructus ventris tui, Iesus. Sancta Maria, Mater Dei, ora pro nobis peccatoribus, nunc et in hora mortis nostrae. Amen.",
+    "source": "https://la.wikisource.org/wiki/Ave_Maria",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "ave-regina-caelorum",
+    "title": "Ave Regina caelorum",
+    "lang": "la",
+    "text": "Ave, Regina caelorum, ave, Domina angelorum, salve radix, salve porta ex qua mundo lux est orta. Gaude, Virgo gloriosa, super omnes speciosa, valde, o valde decora, et pro nobis Christum exora.",
+    "source": "https://la.wikisource.org/wiki/Ave_Regina_c%C3%A6lorum",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "ave-verum-corpus",
+    "title": "Ave Verum Corpus",
+    "lang": "la",
+    "text": "Ave verum corpus natum de Maria virgine Vere passum immolatum in cruce pro homine Cujus latus perforatum fluxit aqua et sanguine Esto nobis praegustatum mortis in examine O Iesu dulcis! O Iesu pie! O Iesu fili Mariae",
+    "source": "https://la.wikisource.org/wiki/Ave_Verum_Corpus",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "de-profundis",
     "title": "De profundis",
     "lang": "la",
-    "text": "De profundis clamavi ad te, Domine: Domine, exaudi vocem meam. Fiant aures tuae intendentes in vocem deprecationis meae. Amen."
+    "text": "De profundis clamavi ad te, Domine: Domine, exaudi vocem meam. Fiant aures tuae intendentes in vocem deprecationis meae. Amen.",
+    "source": "https://la.wikisource.org/wiki/De_profundis",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "gloria",
     "title": "Gloria Patri",
     "lang": "la",
-    "text": "Gloria Patri, et Filio, et Spiritui Sancto. Sicut erat in principio, et nunc, et semper, et in saecula saeculorum. Amen."
+    "text": "Gloria Patri, et Filio, et Spiritui Sancto. Sicut erat in principio, et nunc, et semper, et in saecula saeculorum. Amen.",
+    "source": "https://la.wikisource.org/wiki/Gloria_Patri",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "iesu-maria-ioseph",
+    "title": "Iesu, Maria, Ioseph",
+    "lang": "la",
+    "text": "Iesu, Maria, Ioseph, vobis cor et animam meam dono. Iesu, Maria, Ioseph, adstate mihi in extremo agone. Iesu, Maria, Ioseph, vobiscum in pace dormiam et requiescam. Amen.",
+    "source": "https://la.wikisource.org/wiki/Iesu,_Maria,_Ioseph",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "kyrie",
     "title": "Kyrie eleison",
     "lang": "la",
-    "text": "Kyrie, eleison. Christe, eleison. Kyrie, eleison."
+    "text": "Kyrie, eleison. Christe, eleison. Kyrie, eleison.",
+    "attribution": "Traditional public-domain liturgical text"
+  },
+  {
+    "id": "maria-mater-gratiae",
+    "title": "Maria, mater gratiae",
+    "lang": "la",
+    "text": "Maria, mater gratiae, mater misericordiae, tu me ab hoste protege, et mortis hora suscipe.",
+    "source": "https://la.wikisource.org/wiki/Maria,_mater_gratiae",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "memorare",
     "title": "Memorare",
     "lang": "la",
-    "text": "Memorare, O piissima Virgo Maria, non esse auditum a saeculo, quemquam ad tua currentem praesidia, tua implorantem auxilia, tua petentem suffragia, esse derelictum. Ego tali animatus confidentia, ad te, Virgo Virginum, Mater, curro, ad te venio, coram te gemens peccator assisto. Noli, Mater Verbi, verba mea despicere; sed audi propitia et exaudi. Amen."
+    "text": "Memorare, O piissima Virgo Maria, non esse auditum a saeculo, quemquam ad tua currentem praesidia, tua implorantem auxilia, tua petentem suffragia, esse derelictum. Ego tali animatus confidentia, ad te, Virgo Virginum, Mater, curro, ad te venio, coram te gemens peccator assisto. Noli, Mater Verbi, verba mea despicere; sed audi propitia et exaudi. Amen.",
+    "source": "https://la.wikisource.org/wiki/Memorare",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "michael",
     "title": "Sancte Michael Archangele",
     "lang": "la",
-    "text": "Sancte Michael Archangele, defende nos in praelio; contra nequitiam et insidias diaboli esto praesidium. Amen."
+    "text": "Sancte Michael Archangele, defende nos in praelio; contra nequitiam et insidias diaboli esto praesidium. Amen.",
+    "source": "https://la.wikisource.org/wiki/Oratio_ad_Sanctum_Michael",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "nunc-dimittis",
+    "title": "Nunc dimittis",
+    "lang": "la",
+    "text": "Nunc dimittis, servum tuum, Domine, secundum verbum tuum in pace. Quia viderunt oculi mei salutare tuum, quod parasti ante faciem omnium populorum. Lumen ad revelationem gentium et gloria plebis tuae Israel.",
+    "source": "https://la.wikisource.org/wiki/Nunc_dimittis",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "o-domina-mea",
+    "title": "O Domina mea",
+    "lang": "la",
+    "text": "O DOMINA mea! O Mater mea! Tibi me totum offero, atque, ut me tibi probem devotum, consecro tibi hodie oculos meos, aures meas, os meum, cor meum, plane me totum. Quoniam itaque tuus sum, o bona Mater, serva me, defende me ut rem ac possessionem tuam. Amen",
+    "source": "https://la.wikisource.org/wiki/O_domina_mea_o_mater_mea",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "oramus-te-domine",
+    "title": "Oramus te, Domine",
+    "lang": "la",
+    "text": "Oramus te, Domine, per merita Sanctorum tuorum, quorum reliquiae hic sunt, et omnium Sanctorum: ut indulgere digneris omnia peccata mea. Amen.",
+    "source": "https://la.wikisource.org/wiki/Oramus_te,_Domine",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "oratio-fatimae",
+    "title": "Oratio Fatimae",
+    "lang": "la",
+    "text": "Domine Iesu, dimitte nobis debita nostra, salva nos ab igne inferiori, perduc in caelum omnes animas, praesertim eas, quae misericordiae tuae maxime indigent.",
+    "source": "https://la.wikisource.org/wiki/Oratio_Fatimae",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "oremus-pro-pontifice",
+    "title": "Oremus pro pontifice",
+    "lang": "la",
+    "text": "Oremus pro pontifice nostro N. Dominus conservet eum, et vivificet eum, et beatum faciat eum in terra, et non tradat eum in animam inimicorum eius.",
+    "source": "https://la.wikisource.org/wiki/Oremus_pro_pontifice",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "pater",
     "title": "Pater Noster",
     "lang": "la",
-    "text": "Pater noster, qui es in caelis, sanctificetur nomen tuum. Adveniat regnum tuum. Fiat voluntas tua, sicut in caelo et in terra. Panem nostrum quotidianum da nobis hodie, et dimitte nobis debita nostra sicut et nos dimittimus debitoribus nostris. Et ne nos inducas in tentationem, sed libera nos a malo. Amen."
+    "text": "Pater noster, qui es in caelis, sanctificetur nomen tuum. Adveniat regnum tuum. Fiat voluntas tua, sicut in caelo et in terra. Panem nostrum quotidianum da nobis hodie, et dimitte nobis debita nostra sicut et nos dimittimus debitoribus nostris. Et ne nos inducas in tentationem, sed libera nos a malo. Amen.",
+    "source": "https://la.wikisource.org/wiki/Pater_noster",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "regina-caeli",
+    "title": "Regina Caeli",
+    "lang": "la",
+    "text": "Regina caeli laetare, alleluia. Quia quem meruisti portare, alleluia. Resurrexit, sicut dixit, alleluia. Ora pro nobis Deum, alleluia. Gaude et laetare, Virgo Maria, alleluia. Quia surrexit Dominus vere, alleluia. Oremus. Deus, qui per resurrectionem Filii tui Domini nostri Iesu Christi mundum laetificare dignatus es, praesta, quaesumus, ut per eius Genetricem Virginem Mariam perpetuae capiamus gaudia vitae. Per Christum Dominum nostrum. Amen.",
+    "source": "https://la.wikisource.org/wiki/Regina_Caeli",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "requiem",
     "title": "Requiem aeternam",
     "lang": "la",
-    "text": "Requiem aeternam dona eis, Domine, et lux perpetua luceat eis. Requiescant in pace. Amen."
+    "text": "Requiem aeternam dona eis, Domine, et lux perpetua luceat eis. Requiescant in pace. Amen.",
+    "source": "https://la.wikisource.org/wiki/Requiem_aeternam",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "salve-regina",
     "title": "Salve Regina",
     "lang": "la",
-    "text": "Salve, Regina, Mater misericordiae, vita, dulcedo, et spes nostra, salve. Ad te clamamus exsules filii Hevae. Ad te suspiramus, gementes et flentes in hac lacrimarum valle. Eia, ergo, advocata nostra, illos tuos misericordes oculos ad nos converte. Et Iesum, benedictum fructum ventris tui, nobis post hoc exsilium ostende. O clemens, O pia, O dulcis Virgo Maria."
+    "text": "Salve, Regina, Mater misericordiae, vita, dulcedo, et spes nostra, salve. Ad te clamamus exsules filii Hevae. Ad te suspiramus, gementes et flentes in hac lacrimarum valle. Eia, ergo, advocata nostra, illos tuos misericordes oculos ad nos converte. Et Iesum, benedictum fructum ventris tui, nobis post hoc exsilium ostende. O clemens, O pia, O dulcis Virgo Maria.",
+    "source": "https://la.wikisource.org/wiki/Salve_Regina",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "sancta-maria-succurre",
+    "title": "Sancta Maria, succurre miseris",
+    "lang": "la",
+    "text": "Sancta Maria, succurre miseris, iuva pusillanimes, refove flebiles, ora pro populo, interveni pro clero, intercede pro devoto femineo sexu; sentiant omnes tuum iuvamen quicunque celebrant tuam sanctam commemorationem.",
+    "source": "https://la.wikisource.org/wiki/Sancta_Maria,_succurre_miseris",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "sancti-apostoli",
+    "title": "Sancti apostoli Petre et Paule",
+    "lang": "la",
+    "text": "Sancti apostoli Petre et Paule, intercedite pro nobis. Protege, Domine, populum tuum, et, apostolorum tuorum Petri et Pauli patrocinio confidentem, perpetua defensione conserva. Per Christum Dominum nostrum. Amen.",
+    "source": "https://la.wikisource.org/wiki/Sancti_apostoli_Petre_et_Paule",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "signum-crucis",
+    "title": "Signum Crucis",
+    "lang": "la",
+    "text": "In nomine Patris et Filii et Spiritus Sancti. Amen",
+    "source": "https://la.wikisource.org/wiki/Signum_Crucis",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "sub-tuum",
     "title": "Sub tuum praesidium",
     "lang": "la",
-    "text": "Sub tuum praesidium confugimus, Sancta Dei Genetrix. Nostras deprecationes ne despicias in necessitatibus, sed a periculis cunctis libera nos semper, Virgo gloriosa et benedicta."
+    "text": "Sub tuum praesidium confugimus, Sancta Dei Genetrix. Nostras deprecationes ne despicias in necessitatibus, sed a periculis cunctis libera nos semper, Virgo gloriosa et benedicta.",
+    "source": "https://la.wikisource.org/wiki/Sub_tuum_praesidium",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
+  },
+  {
+    "id": "tantum-ergo",
+    "title": "Tantum ergo",
+    "lang": "la",
+    "text": "Tantum ergo sacramentum veneremur cernui, et antiquum documentum novo cedat ritui, praestet fides supplementum sensuum defectui. Genitori Genitoque, laus et jubilatio, salus, honor, virtus quoque sit et benedictio. Procedenti ab utroque compar sit laudatio. Amen.",
+    "source": "https://la.wikisource.org/wiki/Tantum_ergo_(Thesaurus_Precum_Latinarum)",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   },
   {
     "id": "veni-creator",
     "title": "Veni Creator Spiritus",
     "lang": "la",
-    "text": "Veni, Creator Spiritus, mentes tuorum visita, imple superna gratia quae tu creasti pectora."
+    "text": "Veni, Creator Spiritus, mentes tuorum visita, imple superna gratia quae tu creasti pectora.",
+    "attribution": "Traditional public-domain hymn; first stanza"
+  },
+  {
+    "id": "visita",
+    "title": "Visita",
+    "lang": "la",
+    "text": "Visita, quaesumus, Domine, habitationem istam, et omnes insidias inimici ab ea longe repelle. Angeli tui sancti habitent in ea, qui nos in pace custodiant, et benedictio tua sit super nos semper.",
+    "source": "https://la.wikisource.org/wiki/Visita",
+    "attribution": "Latin Wikisource, Categoria:Precationes christianae"
   }
 ]

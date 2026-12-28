@@ -1,0 +1,135 @@
+"""Deterministic shortening so a prayer TXT value can fit in 255 bytes."""
+
+from __future__ import annotations
+
+import re
+
+from prayer1.codec import MAX_TXT_STRING, RECORD_PREFIX, collapse_whitespace
+from prayer1.errors import PrayerError
+
+STANZA_BREAK = re.compile(r"\n\s*\n")
+SENTENCE_END = frozenset(".!?")
+ELLIPSIS = "..."
+
+
+def prayer_text_budget(prefix: str | None = None) -> int:
+	"""Bytes left for prayer text inside one 255-byte TXT character-string."""
+	overhead = len(RECORD_PREFIX.encode("ascii"))
+	if prefix:
+		overhead += len(prefix.encode("ascii")) + 1
+	budget = MAX_TXT_STRING - overhead
+	if budget < 1:
+		raise PrayerError("prefix leaves no room for prayer text in a 255-byte TXT character-string")
+	return budget
+
+
+def record_byte_length(text: str, prefix: str | None = None) -> int:
+	"""Byte length of the full `v=prayer1 ...` TXT value."""
+	collapsed = collapse_whitespace(text)
+	if prefix:
+		value = f"{RECORD_PREFIX}{prefix} {collapsed}"
+	else:
+		value = f"{RECORD_PREFIX}{collapsed}"
+	return len(value.encode("ascii"))
+
+
+def fits_single_txt_string(text: str, prefix: str | None = None) -> bool:
+	return record_byte_length(text, prefix) <= MAX_TXT_STRING
+
+
+def shorten_prayer_text(text: str, *, prefix: str | None = None) -> str:
+	"""Return prayer text that fits in one 255-byte TXT string.
+
+	If the collapsed text already fits, return the collapsed text unchanged.
+	Otherwise prefer the first stanza, then a sentence boundary, then a clause
+	boundary, then a word boundary plus an ellipsis.
+	"""
+	if text is None:
+		raise PrayerError("prayer text is missing")
+	budget = prayer_text_budget(prefix)
+	collapsed = collapse_whitespace(text)
+	if not collapsed:
+		raise PrayerError("prayer text is empty")
+	if _byte_len(collapsed) <= budget:
+		return collapsed
+
+	stanza = _first_stanza(text)
+	working = collapse_whitespace(stanza) if stanza is not None else collapsed
+	if stanza is not None and working and _byte_len(working) <= budget:
+		return working
+	if not working:
+		working = collapsed
+
+	sentence = _longest_ending_at(working, budget, SENTENCE_END)
+	if sentence:
+		return sentence
+	clause = _longest_ending_at(working, budget, frozenset(";"))
+	if clause:
+		return clause
+	return _word_boundary_ellipsis(working, budget)
+
+
+def suggested_excerpt(text: str, *, prefix: str | None = None) -> tuple[str, str, int]:
+	"""Return shortened prayer text, full TXT value, and the value's byte length."""
+	short = shorten_prayer_text(text, prefix=prefix)
+	if prefix:
+		value = f"{RECORD_PREFIX}{prefix} {short}"
+	else:
+		value = f"{RECORD_PREFIX}{short}"
+	return short, value, len(value.encode("ascii"))
+
+
+def overflow_warning(text: str, *, prefix: str | None = None) -> str:
+	"""Friendly stderr warning for a TXT value longer than 255 bytes."""
+	actual = record_byte_length(text, prefix)
+	_short, value, fitted = suggested_excerpt(text, prefix=prefix)
+	return (
+		f"warning: generated TXT value is {actual} / {MAX_TXT_STRING} bytes\n"
+		"Don't overdo it: keep it to one TXT record (<= 255 bytes) rather than bloating DNS\n"
+		f"suggested excerpt ({fitted} / {MAX_TXT_STRING} bytes):\n"
+		f"{value}\n"
+		"hint: pass --fit to emit this shortened excerpt as one unsplit TXT string"
+	)
+
+
+def _byte_len(text: str) -> int:
+	return len(text.encode("utf-8"))
+
+
+def _first_stanza(text: str) -> str | None:
+	normalized = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+	if not STANZA_BREAK.search(normalized):
+		return None
+	first = STANZA_BREAK.split(normalized, maxsplit=1)[0]
+	return first.strip() or None
+
+
+def _longest_ending_at(text: str, budget: int, endings: frozenset[str]) -> str | None:
+	best = ""
+	for index, char in enumerate(text):
+		if char not in endings:
+			continue
+		candidate = text[: index + 1].rstrip()
+		if candidate and _byte_len(candidate) <= budget and len(candidate) > len(best):
+			best = candidate
+	return best or None
+
+
+def _word_boundary_ellipsis(text: str, budget: int) -> str:
+	if budget <= len(ELLIPSIS):
+		clipped = text.encode("utf-8")[:budget].decode("utf-8", errors="ignore")
+		if not clipped:
+			raise PrayerError("could not shorten prayer text to 255 bytes")
+		return clipped
+	limit = budget - len(ELLIPSIS)
+	window = text.encode("utf-8")[:limit].decode("utf-8", errors="ignore").rstrip()
+	if " " in window:
+		window = window.rsplit(" ", 1)[0].rstrip()
+	if not window:
+		window = text.encode("utf-8")[:limit].decode("utf-8", errors="ignore").rstrip()
+	if not window:
+		raise PrayerError("could not shorten prayer text to 255 bytes")
+	result = window + ELLIPSIS
+	if _byte_len(result) > budget:
+		result = window.encode("utf-8")[:limit].decode("utf-8", errors="ignore").rstrip() + ELLIPSIS
+	return result

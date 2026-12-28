@@ -17,6 +17,21 @@ REQUIRED_IDS = {
 	"veni-creator",
 	"angele-dei",
 	"requiem",
+	"de-profundis",
+	"memorare",
+	"kyrie",
+}
+
+WIKISOURCE_IDS = {
+	"actus-caritatis",
+	"actus-fidei",
+	"actus-spei",
+	"actus-contritionis",
+	"ave-verum-corpus",
+	"oratio-fatimae",
+	"oremus-pro-pontifice",
+	"signum-crucis",
+	"tantum-ergo",
 }
 
 
@@ -24,13 +39,21 @@ def test_bundled_prayers_include_required_ids():
 	prayers = bundled_prayers()
 	ids = {item.id for item in prayers}
 	assert REQUIRED_IDS <= ids
-	assert 10 <= len(prayers) <= 15
+	assert WIKISOURCE_IDS <= ids
+	assert len(prayers) >= 30
 	michael = next(item for item in prayers if item.id == "michael")
 	assert michael.lang == "la"
 	assert michael.text.startswith("Sancte Michael Archangele")
 	assert michael.text.isascii()
 	assert '"' not in michael.text
 	assert "\\" not in michael.text
+	for item in prayers:
+		assert item.text.isascii()
+		assert '"' not in item.text
+		assert "\\" not in item.text
+		assert item.attribution
+		if item.source:
+			assert item.source.startswith("https://la.wikisource.org/wiki/")
 
 
 def test_parse_object_schema():
