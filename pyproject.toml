@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prayer1"
+version = "0.2.1"
+description = "Proof-of-concept CLI for signed DNS TXT ownership records"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "0xC0DED0D0" }]
+dependencies = [
+	"cryptography>=48",
+	"dnspython>=2.4",
+]
+
+[project.optional-dependencies]
+dev = [
+	"pytest>=7",
+	"ruff>=0.6",
+]
+
+[project.scripts]
+prayer1 = "prayer1.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["prayer1*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+indent-width = 1
+
+[tool.ruff.format]
+indent-style = "tab"
+quote-style = "double"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B"]
+ignore = ["W191", "E101"]
