@@ -72,11 +72,6 @@ def record_name(domain: str, *, apex: bool = False) -> str:
 	return f"{RECORD_PREFIX}.{normalized}"
 
 
-def fqdn(domain: str) -> str:
-	"""Absolute DNS name with a trailing dot."""
-	return normalize_domain(domain) + "."
-
-
 def absolute_name(name: str) -> str:
 	"""Absolute owner name. Allows the prayer1 underscore prefix."""
 	text = name.strip().rstrip(".").lower()

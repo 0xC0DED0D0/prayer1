@@ -310,3 +310,28 @@ def test_read_missing_record(monkeypatch, capsys):
 	monkeypatch.setattr("prayer1.cli.query_txt", fake_query)
 	assert main(["read", "example.com"]) == 1
 	assert "no v=prayer1 TXT record" in capsys.readouterr().err
+
+
+def test_read_ignores_empty_prayer_text(monkeypatch, capsys):
+	def fake_query(owner):
+		return LookupResult(
+			owner=owner,
+			records=[
+				TxtAnswer("v=prayer1 ", 1),
+				TxtAnswer("v=prayer1    ", 1),
+			],
+			rcode="NOERROR",
+			dnssec_ad=False,
+		)
+
+	monkeypatch.setattr("prayer1.cli.query_txt", fake_query)
+	assert main(["read", "example.com"]) == 1
+	assert "no v=prayer1 TXT record" in capsys.readouterr().err
+
+
+def test_version_is_0_3_0(capsys):
+	try:
+		main(["--version"])
+	except SystemExit as exc:
+		assert exc.code == 0
+	assert "0.3.0" in capsys.readouterr().out

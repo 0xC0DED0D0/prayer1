@@ -89,14 +89,16 @@ def build_record_value(text: str, prefix: str | None = None) -> str:
 
 
 def is_prayer_record(value: str) -> bool:
-	"""True only when the TXT value starts with the exact `v=prayer1 ` tag."""
-	return value.startswith(RECORD_PREFIX)
+	"""True only for `v=prayer1 ` plus non-empty prayer text after trimming."""
+	if not value.startswith(RECORD_PREFIX):
+		return False
+	return bool(value[len(RECORD_PREFIX) :].strip())
 
 
 def prayer_text_from_value(value: str) -> str:
 	if not is_prayer_record(value):
 		raise PrayerError("TXT value is not a v=prayer1 prayer record")
-	return value[len(RECORD_PREFIX) :]
+	return value[len(RECORD_PREFIX) :].strip()
 
 
 def split_txt_strings(value: str) -> list[str]:

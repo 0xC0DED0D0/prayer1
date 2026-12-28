@@ -17,7 +17,7 @@ from prayer1.errors import PrayerError
 
 MAX_SOURCE_BYTES = 256 * 1024
 SOURCE_TIMEOUT = 10.0
-USER_AGENT = "prayer1/0.2.0"
+USER_AGENT = "prayer1/0.3.0"
 ID_PATTERN_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-")
 
 

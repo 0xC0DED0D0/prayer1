@@ -1,6 +1,6 @@
 # prayer1
 
-`prayer1` is a small Python CLI that generates and reads unsigned prayer DNS TXT records. Version 0.2.0 refocuses the tool on that single job. Domain chaining, signatures, and key management now live in the separate `domkin` project.
+`prayer1` is a small Python CLI that generates and reads unsigned prayer DNS TXT records. Version 0.3.0 refocuses the tool on that single job. Domain chaining, signatures, and key management now live in the separate `domkin` project.
 
 The tool writes zone files and reads DNS. It never changes DNS, never asks for registrar credentials, and never publishes keys.
 

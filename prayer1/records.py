@@ -5,10 +5,8 @@ from __future__ import annotations
 from prayer1.codec import (
 	build_record_value,
 	is_prayer_record,
-	prayer_text_from_value,
 	prepare_text,
 )
-from prayer1.domains import record_name
 from prayer1.errors import PrayerError
 
 
@@ -33,14 +31,3 @@ def select_prayer_record(values: list[str], owner: str) -> str:
 	if len(matches) > 1:
 		raise PrayerError(f"ambiguous multiple v=prayer1 TXT records at {owner}")
 	return matches[0]
-
-
-def owner_for(domain: str, *, apex: bool = False) -> str:
-	return record_name(domain, apex=apex)
-
-
-def parse_prayer_value(value: str) -> dict[str, str]:
-	return {
-		"value": value,
-		"text": prayer_text_from_value(value),
-	}

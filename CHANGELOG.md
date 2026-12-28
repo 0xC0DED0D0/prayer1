@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — 2026-12-28
+## [0.3.0] - 2026-12-28
 
 Refocus `prayer1` as a simple CLI for unsigned prayer DNS TXT records.
 
@@ -9,9 +9,39 @@ Refocus `prayer1` as a simple CLI for unsigned prayer DNS TXT records.
 - Keep records printable ASCII, split TXT character-strings at 255 bytes, and enforce a 4096-byte wire-size limit.
 - Bundle a public-domain Latin prayer library and allow extra or override prayers from a local JSON file or HTTPS URL.
 - Add `prayer1 list` and `prayer1 read` (`lookup`) for the library and for live DNS. Lookups ignore unrelated TXT records, including SPF and `v=prayer10`.
+- Ignore a bare `v=prayer1` TXT value whose prayer text is empty after trimming.
 - Keep BIND, CSV, and JSON output, including optional Cloudflare comments.
 - Remove domain chaining, Ed25519 and ML-DSA signatures, key files, and the `cryptography` dependency. Domain chaining continues in the separate `domkin` project.
 
+## 0.2.1 — 2026-12-28
+
+Review fixes for hostname checks, DNSSEC honesty, and output safety.
+
+- Reject invalid hostnames such as `example.com/evil`, `http://example.com`, `example.com:53`, `example.com@x`, and `-bad.example.com` when generating and when parsing records. IDNA names are still accepted.
+- Match `v=prayer1` exactly, so `v=prayer10` is not treated as a prayer1 record.
+- Ignore unrelated TXT records at the same name instead of failing the whole lookup.
+- With `--dnssec`, require a secure DNSSEC result for every involved record, including parked back-pointers.
+- When only pinned keys are given, DNSSEC-check parked back-pointers automatically. If the head claim is authenticated but the back-pointers are not, report `partial` and exit non-zero.
+- Reject combining `--output` and `--outdir`.
+- Refuse to write zone output over a private key file.
+
+## 0.2.0 — 2026-12-28
+
+Proof-of-concept hybrid signatures.
+
+- Make Ed25519 + ML-DSA-44 the default signature scheme for new records.
+- Keep `--alg ed25519` for classical-only generation and verification.
+- Publish the ML-DSA-44 signature at `_prayer-pqs.<head>` so each TXT stays within Cloudflare's 4096-byte wire limit.
+- Require both signatures for hybrid records and reject Ed25519-only records as a downgrade unless `--alg ed25519` is set.
+- Pin both public keys, or a combined hybrid fingerprint.
+- Document that prayer1 signatures can be post-quantum while DNSSEC on most zones still uses classical algorithms.
+
 ## 0.1.0 — 2026-12-28
 
-Initial proof of concept that combined prayer text with signed domain chaining.
+Proof-of-concept release.
+
+- Generate Ed25519-signed `v=prayer1` TXT records at `_prayer.<domain>`.
+- Default BIND zone output, with `--format bind|csv|json`.
+- Optional Cloudflare comments via `--cf-comments`, including per-domain files.
+- Verify live DNS with optional pinned public key or fingerprint and optional DNSSEC checks.
+- Percent-encode free text so values may contain semicolons.

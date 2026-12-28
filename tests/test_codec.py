@@ -52,6 +52,8 @@ def test_record_value_prefix_and_spf_distinction():
 	assert is_prayer_record(plain)
 	assert not is_prayer_record("v=prayer10 Kyrie, eleison.")
 	assert not is_prayer_record("v=prayer1")
+	assert not is_prayer_record("v=prayer1 ")
+	assert not is_prayer_record("v=prayer1    ")
 	assert not is_prayer_record("v=spf1 include:example.net ~all")
 
 
