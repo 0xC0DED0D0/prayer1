@@ -1,82 +1,109 @@
-"""Record text encoding, parsing, and TXT splitting."""
+"""Prayer text sanitization, record values, and TXT splitting."""
 
 from __future__ import annotations
 
-import base64
-import binascii
 import re
+import unicodedata
 from typing import Iterable
 
-from prayer1.domains import normalize_domain
 from prayer1.errors import PrayerError
 
-VERSION = "v=prayer1"
-DEFAULT_SET = "guardian"
-ALG_ED25519 = "ed25519"
-ALG_HYBRID = "hybrid"
+VERSION_TAG = "v=prayer1"
+RECORD_PREFIX = VERSION_TAG + " "
 MAX_TXT_STRING = 255
 MAX_CLOUDFLARE_WIRE = 4096
-MLDSA44_PUBLIC_LEN = 1312
-MLDSA44_SIG_LEN = 2420
-MLDSA_CONTEXT = b"prayer1"
 PRINTABLE_ASCII = re.compile(r"^[\x20-\x7e]*$")
-FIELD_SPLIT = "; "
+WHITESPACE = re.compile(r"\s+")
+
+# Latin letters that NFKD does not decompose to ASCII.
+_FOLD_MAP = str.maketrans(
+	{
+		"Æ": "AE",
+		"æ": "ae",
+		"Œ": "OE",
+		"œ": "oe",
+		"Ø": "O",
+		"ø": "o",
+		"Ð": "D",
+		"ð": "d",
+		"Þ": "TH",
+		"þ": "th",
+		"ß": "ss",
+		"Ł": "L",
+		"ł": "l",
+		"Đ": "D",
+		"đ": "d",
+	}
+)
 
 
-def encode_text(text: str) -> str:
-	"""Percent-encode free text so DNS values stay printable ASCII.
+def collapse_whitespace(text: str) -> str:
+	"""Turn newlines and runs of whitespace into single spaces."""
+	return WHITESPACE.sub(" ", text).strip()
 
-	`;` is encoded as `%3B` and `%` as `%25`. Other non-printable or
-	non-ASCII characters are UTF-8 percent-encoded. Double quotes and
-	backslashes are encoded so BIND quoting stays unambiguous.
-	"""
+
+def ascii_fold(text: str) -> str:
+	"""Transliterate common Latin accents and ligatures to ASCII."""
+	mapped = text.translate(_FOLD_MAP)
+	decomposed = unicodedata.normalize("NFKD", mapped)
+	return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+def prepare_text(text: str, *, ascii_fold_enabled: bool, what: str) -> str:
+	"""Normalize prayer or prefix text for a DNS TXT value."""
 	if text is None:
-		raise PrayerError("text is missing")
-	out: list[str] = []
-	for char in text:
-		code = ord(char)
-		if char in '%;"\\' or code < 0x20 or code > 0x7E:
-			for byte in char.encode("utf-8"):
-				out.append(f"%{byte:02X}")
-		else:
-			out.append(char)
-	return "".join(out)
+		raise PrayerError(f"{what} is missing")
+	collapsed = collapse_whitespace(text)
+	if not collapsed:
+		raise PrayerError(f"{what} is empty")
+	if ascii_fold_enabled:
+		collapsed = collapse_whitespace(ascii_fold(collapsed))
+		if not collapsed:
+			raise PrayerError(f"{what} is empty after ASCII folding")
+	require_record_ascii(collapsed, what)
+	return collapsed
 
 
-def decode_text(value: str) -> str:
-	"""Decode a percent-encoded text field."""
-	raw = bytearray()
-	i = 0
-	while i < len(value):
-		char = value[i]
-		if char == "%":
-			hexpart = value[i + 1 : i + 3]
-			if len(hexpart) != 2 or any(c not in "0123456789ABCDEFabcdef" for c in hexpart):
-				raise PrayerError("text field has an invalid percent-encoding")
-			raw.append(int(hexpart, 16))
-			i += 3
-			continue
-		code = ord(char)
-		if code < 0x20 or code > 0x7E:
-			raise PrayerError("text field is not printable ASCII")
-		raw.append(code)
-		i += 1
-	try:
-		return raw.decode("utf-8")
-	except UnicodeDecodeError as exc:
-		raise PrayerError("text field is not valid UTF-8 after decoding") from exc
-
-
-def require_printable_ascii(value: str, what: str) -> None:
-	if not PRINTABLE_ASCII.match(value):
-		raise PrayerError(f"{what} must be printable ASCII")
+def require_record_ascii(value: str, what: str) -> None:
+	"""Reject control characters, quotes, backslashes, and non-ASCII."""
+	if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+		raise PrayerError(f"{what} must not contain control characters")
 	if '"' in value or "\\" in value:
 		raise PrayerError(f"{what} must not contain quotes or backslashes")
+	if not PRINTABLE_ASCII.match(value):
+		raise PrayerError(f"{what} must be printable ASCII; pass --ascii-fold to transliterate accents")
+
+
+def build_record_value(text: str, prefix: str | None = None) -> str:
+	"""Build `v=prayer1 <text>` or `v=prayer1 <prefix> <text>`."""
+	if prefix:
+		value = f"{RECORD_PREFIX}{prefix} {text}"
+	else:
+		value = f"{RECORD_PREFIX}{text}"
+	require_record_ascii(value, "record value")
+	if not value.startswith(RECORD_PREFIX):
+		raise PrayerError("record value must start with v=prayer1 ")
+	if value.startswith("v=spf1"):
+		raise PrayerError("record value must not look like an SPF record")
+	return value
+
+
+def is_prayer_record(value: str) -> bool:
+	"""True only for `v=prayer1 ` plus non-empty prayer text after trimming."""
+	if not value.startswith(RECORD_PREFIX):
+		return False
+	return bool(value[len(RECORD_PREFIX) :].strip())
+
+
+def prayer_text_from_value(value: str) -> str:
+	if not is_prayer_record(value):
+		raise PrayerError("TXT value is not a v=prayer1 prayer record")
+	return value[len(RECORD_PREFIX) :].strip()
 
 
 def split_txt_strings(value: str) -> list[str]:
 	"""Split a record value into DNS character-strings of at most 255 bytes."""
-	require_printable_ascii(value, "record value")
+	require_record_ascii(value, "record value")
 	data = value.encode("ascii")
 	if not data:
 		raise PrayerError("record value is empty")
@@ -86,6 +113,8 @@ def split_txt_strings(value: str) -> list[str]:
 	for chunk in chunks:
 		if len(chunk.encode("ascii")) > MAX_TXT_STRING:
 			raise PrayerError("TXT character-string exceeds 255 bytes")
+	if "".join(chunks) != value:
+		raise PrayerError("TXT character-string split changed the record value")
 	return chunks
 
 
@@ -94,96 +123,21 @@ def join_txt_strings(strings: Iterable[bytes | str]) -> str:
 	parts: list[bytes] = []
 	for item in strings:
 		if isinstance(item, str):
-			parts.append(item.encode("ascii"))
+			parts.append(item.encode("latin-1"))
 		else:
 			parts.append(item)
 		if len(parts[-1]) > MAX_TXT_STRING:
 			raise PrayerError("TXT character-string exceeds 255 bytes")
 	joined = b"".join(parts)
 	try:
-		text = joined.decode("ascii")
-	except UnicodeDecodeError as exc:
-		raise PrayerError("TXT value is not ASCII") from exc
-	require_printable_ascii(text, "TXT value")
-	return text
+		return joined.decode("utf-8")
+	except UnicodeDecodeError:
+		return joined.decode("latin-1")
 
 
 def try_join_txt_strings(strings: Iterable[bytes | str]) -> str | None:
-	"""Join one TXT RR, or return None if it cannot be a prayer1 value."""
+	"""Join one TXT RR, or return None if the strings cannot be read."""
 	try:
 		return join_txt_strings(strings)
-	except (PrayerError, UnicodeEncodeError):
+	except PrayerError:
 		return None
-
-
-def parse_fields(value: str) -> dict[str, str]:
-	"""Parse `; `-separated key=value fields. Reject duplicates."""
-	require_printable_ascii(value, "record value")
-	if value.endswith(";") or value.endswith(" "):
-		raise PrayerError("record value must not end with a semicolon or space")
-	if value != VERSION and not value.startswith(VERSION + ";"):
-		raise PrayerError("record does not start with v=prayer1")
-	parts = value.split(FIELD_SPLIT)
-	fields: dict[str, str] = {}
-	for index, part in enumerate(parts):
-		if "=" not in part:
-			raise PrayerError(f"malformed field: {part!r}")
-		key, field_value = part.split("=", 1)
-		if not key or key.strip() != key or " " in key:
-			raise PrayerError(f"malformed field name: {key!r}")
-		if key in fields:
-			raise PrayerError(f"duplicate field: {key}")
-		if index == 0 and part != VERSION:
-			raise PrayerError("v=prayer1 must be the first field")
-		fields[key] = field_value
-	if fields.get("v") != "prayer1":
-		raise PrayerError("record version must be v=prayer1")
-	return fields
-
-
-def split_signature(value: str) -> tuple[str, str]:
-	"""Split a head record into unsigned payload and signature."""
-	marker = FIELD_SPLIT + "s="
-	index = value.rfind(marker)
-	if index < 0:
-		raise PrayerError("head record is missing a trailing s= signature")
-	payload = value[:index]
-	signature = value[index + len(marker) :]
-	if not payload or not signature:
-		raise PrayerError("head record payload or signature is empty")
-	if FIELD_SPLIT + "s=" in payload:
-		raise PrayerError("head record has more than one signature field")
-	return payload, signature
-
-
-def parse_own_list(value: str) -> list[str]:
-	if not value:
-		raise PrayerError("own= is empty")
-	if " " in value:
-		raise PrayerError("own= must not contain spaces")
-	domains = [normalize_domain(item) for item in value.split(",")]
-	if any(not item for item in value.split(",")):
-		raise PrayerError("own= contains an empty domain")
-	seen: set[str] = set()
-	for domain in domains:
-		if domain in seen:
-			raise PrayerError(f"duplicate domain in own=: {domain}")
-		seen.add(domain)
-	return domains
-
-
-def b64decode_exact(value: str, expected_len: int, what: str) -> bytes:
-	try:
-		raw = base64.b64decode(value, validate=True)
-	except (ValueError, binascii.Error) as exc:
-		raise PrayerError(f"{what} is not valid base64") from exc
-	if len(raw) != expected_len:
-		raise PrayerError(f"{what} has the wrong length")
-	# Re-encode to reject non-canonical encodings with extra bits.
-	if base64.b64encode(raw).decode("ascii") != value:
-		raise PrayerError(f"{what} is not canonical base64")
-	return raw
-
-
-def b64encode(raw: bytes) -> str:
-	return base64.b64encode(raw).decode("ascii")

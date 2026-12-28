@@ -1,3 +1,3 @@
-"""prayer1: proof-of-concept signed DNS TXT ownership records."""
+"""prayer1: generate and read unsigned prayer DNS TXT records."""
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"

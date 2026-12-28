@@ -4,15 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "prayer1"
-version = "0.2.1"
-description = "Proof-of-concept CLI for signed DNS TXT ownership records"
+version = "0.3.0"
+description = "CLI for generating and reading unsigned prayer DNS TXT records"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 authors = [{ name = "0xC0DED0D0" }]
 dependencies = [
-	"cryptography>=48",
-	"dnspython>=2.4",
+	"dnspython>=2.6",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +25,9 @@ prayer1 = "prayer1.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["prayer1*"]
+
+[tool.setuptools.package-data]
+prayer1 = ["data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

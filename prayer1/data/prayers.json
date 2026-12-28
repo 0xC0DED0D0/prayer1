@@ -1,0 +1,80 @@
+[
+  {
+    "id": "angele-dei",
+    "title": "Angele Dei",
+    "lang": "la",
+    "text": "Angele Dei, qui custos es mei, me, tibi commissum pietate superna, hodie illumina, custodi, rege, et guberna. Amen."
+  },
+  {
+    "id": "anima-christi",
+    "title": "Anima Christi",
+    "lang": "la",
+    "text": "Anima Christi, sanctifica me. Corpus Christi, salva me. Sanguis Christi, inebria me. Aqua lateris Christi, lava me. Passio Christi, conforta me. O bone Iesu, exaudi me. Intra tua vulnera absconde me. Ne permittas me separari a te. Ab hoste maligno defende me. In hora mortis meae voca me. Et iube me venire ad te, ut cum Sanctis tuis laudem te in saecula saeculorum. Amen."
+  },
+  {
+    "id": "ave",
+    "title": "Ave Maria",
+    "lang": "la",
+    "text": "Ave Maria, gratia plena, Dominus tecum. Benedicta tu in mulieribus, et benedictus fructus ventris tui, Iesus. Sancta Maria, Mater Dei, ora pro nobis peccatoribus, nunc et in hora mortis nostrae. Amen."
+  },
+  {
+    "id": "de-profundis",
+    "title": "De profundis",
+    "lang": "la",
+    "text": "De profundis clamavi ad te, Domine: Domine, exaudi vocem meam. Fiant aures tuae intendentes in vocem deprecationis meae. Amen."
+  },
+  {
+    "id": "gloria",
+    "title": "Gloria Patri",
+    "lang": "la",
+    "text": "Gloria Patri, et Filio, et Spiritui Sancto. Sicut erat in principio, et nunc, et semper, et in saecula saeculorum. Amen."
+  },
+  {
+    "id": "kyrie",
+    "title": "Kyrie eleison",
+    "lang": "la",
+    "text": "Kyrie, eleison. Christe, eleison. Kyrie, eleison."
+  },
+  {
+    "id": "memorare",
+    "title": "Memorare",
+    "lang": "la",
+    "text": "Memorare, O piissima Virgo Maria, non esse auditum a saeculo, quemquam ad tua currentem praesidia, tua implorantem auxilia, tua petentem suffragia, esse derelictum. Ego tali animatus confidentia, ad te, Virgo Virginum, Mater, curro, ad te venio, coram te gemens peccator assisto. Noli, Mater Verbi, verba mea despicere; sed audi propitia et exaudi. Amen."
+  },
+  {
+    "id": "michael",
+    "title": "Sancte Michael Archangele",
+    "lang": "la",
+    "text": "Sancte Michael Archangele, defende nos in praelio; contra nequitiam et insidias diaboli esto praesidium. Amen."
+  },
+  {
+    "id": "pater",
+    "title": "Pater Noster",
+    "lang": "la",
+    "text": "Pater noster, qui es in caelis, sanctificetur nomen tuum. Adveniat regnum tuum. Fiat voluntas tua, sicut in caelo et in terra. Panem nostrum quotidianum da nobis hodie, et dimitte nobis debita nostra sicut et nos dimittimus debitoribus nostris. Et ne nos inducas in tentationem, sed libera nos a malo. Amen."
+  },
+  {
+    "id": "requiem",
+    "title": "Requiem aeternam",
+    "lang": "la",
+    "text": "Requiem aeternam dona eis, Domine, et lux perpetua luceat eis. Requiescant in pace. Amen."
+  },
+  {
+    "id": "salve-regina",
+    "title": "Salve Regina",
+    "lang": "la",
+    "text": "Salve, Regina, Mater misericordiae, vita, dulcedo, et spes nostra, salve. Ad te clamamus exsules filii Hevae. Ad te suspiramus, gementes et flentes in hac lacrimarum valle. Eia, ergo, advocata nostra, illos tuos misericordes oculos ad nos converte. Et Iesum, benedictum fructum ventris tui, nobis post hoc exsilium ostende. O clemens, O pia, O dulcis Virgo Maria."
+  },
+  {
+    "id": "sub-tuum",
+    "title": "Sub tuum praesidium",
+    "lang": "la",
+    "text": "Sub tuum praesidium confugimus, Sancta Dei Genetrix. Nostras deprecationes ne despicias in necessitatibus, sed a periculis cunctis libera nos semper, Virgo gloriosa et benedicta."
+  },
+  {
+    "id": "veni-creator",
+    "title": "Veni Creator Spiritus",
+    "lang": "la",
+    "text": "Veni, Creator Spiritus, mentes tuorum visita, imple superna gratia quae tu creasti pectora."
+  }
+]

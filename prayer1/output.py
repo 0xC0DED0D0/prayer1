@@ -11,7 +11,7 @@ from pathlib import Path
 
 from prayer1.codec import MAX_CLOUDFLARE_WIRE, join_txt_strings, split_txt_strings
 from prayer1.comments import comment_for
-from prayer1.domains import absolute_name, normalize_domain, pq_sig_name, record_name
+from prayer1.domains import absolute_name, normalize_domain, record_name
 from prayer1.errors import PrayerError
 
 FORMATS = ("bind", "csv", "json")
@@ -22,17 +22,14 @@ CLOUDFLARE_TTL = 1
 @dataclass(frozen=True)
 class Record:
 	domain: str
-	role: str
 	value: str
 	ttl: int
+	apex: bool = False
 	comment: str | None = None
-	owner_name: str | None = None
 
 	@property
 	def owner(self) -> str:
-		if self.owner_name:
-			return self.owner_name
-		return record_name(self.domain)
+		return record_name(self.domain, apex=self.apex)
 
 	@property
 	def strings(self) -> list[str]:
@@ -130,22 +127,7 @@ def file_extension(fmt: str) -> str:
 	return {"bind": "bind", "csv": "csv", "json": "json"}[fmt]
 
 
-def assert_safe_output_path(path: str | Path, protected: list[str | Path]) -> None:
-	"""Refuse to write zone output over a private key."""
-	target = Path(path)
-	target_resolved = target.resolve()
-	for item in protected:
-		protected_path = Path(item)
-		if not str(item):
-			continue
-		if target_resolved == protected_path.resolve():
-			raise PrayerError(f"refusing to overwrite private key {protected_path}")
-		if target.exists() and protected_path.exists() and target.samefile(protected_path):
-			raise PrayerError(f"refusing to overwrite private key {protected_path}")
-
-
-def write_output_file(path: str | Path, text: str, protected: list[str | Path]) -> None:
-	assert_safe_output_path(path, protected)
+def write_output_file(path: str | Path, text: str) -> None:
 	Path(path).write_text(text, encoding="utf-8")
 
 
@@ -154,7 +136,6 @@ def write_per_domain(
 	fmt: str,
 	cf_comments: bool,
 	outdir: str | Path,
-	protected: list[str | Path] | None = None,
 ) -> list[Path]:
 	directory = Path(outdir)
 	directory.mkdir(parents=True, exist_ok=True)
@@ -162,10 +143,8 @@ def write_per_domain(
 	for record in records:
 		grouped.setdefault(normalize_domain(record.domain), []).append(record)
 	written: list[Path] = []
-	protected_paths = protected or []
 	for domain, domain_records in grouped.items():
 		path = directory / f"{domain}.{file_extension(fmt)}"
-		assert_safe_output_path(path, protected_paths)
 		path.write_text(render(domain_records, fmt, cf_comments), encoding="utf-8")
 		written.append(path)
 	return written
@@ -199,44 +178,25 @@ def parse_bind_txt(zone_text: str) -> list[tuple[str, int, str, str | None]]:
 
 
 def make_records(
-	head: str,
-	head_value: str,
-	parked: list[tuple[str, str]],
+	domains: list[str],
+	value: str,
 	ttl: int,
+	*,
+	apex: bool,
 	cf_comments: bool,
 	comment_lang: str,
-	pq_sig_value: str | None = None,
 ) -> list[Record]:
-	head_n = normalize_domain(head)
-	hybrid = pq_sig_value is not None
-	records = [
-		Record(
-			domain=head_n,
-			role="head",
-			value=head_value,
-			ttl=ttl,
-			comment=comment_for("head-hybrid" if hybrid else "head", comment_lang) if cf_comments else None,
-		)
-	]
-	if pq_sig_value is not None:
-		records.append(
-			Record(
-				domain=head_n,
-				role="pq-sig",
-				value=pq_sig_value,
-				ttl=ttl,
-				comment=comment_for("pq-sig", comment_lang) if cf_comments else None,
-				owner_name=pq_sig_name(head_n),
-			)
-		)
-	for domain, value in parked:
+	role = "prayer-apex" if apex else "prayer"
+	comment = comment_for(role, comment_lang) if cf_comments else None
+	records: list[Record] = []
+	for domain in domains:
 		records.append(
 			Record(
 				domain=normalize_domain(domain),
-				role="parked",
 				value=value,
 				ttl=ttl,
-				comment=comment_for("parked", comment_lang) if cf_comments else None,
+				apex=apex,
+				comment=comment,
 			)
 		)
 	return records
