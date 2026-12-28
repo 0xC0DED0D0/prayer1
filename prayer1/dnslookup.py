@@ -179,15 +179,14 @@ def query_system(owner: str) -> LookupResult:
 	)
 
 
-def lookup_record(
-	domain: str,
+def lookup_owner(
+	owner: str,
 	*,
 	dnssec: bool = False,
 	doh: str | None = None,
 	dot: str | None = None,
 	tls_name: str | None = None,
 ) -> LookupResult:
-	owner = record_name(domain)
 	if dnssec:
 		if doh and dot:
 			raise PrayerError("choose either DNS-over-HTTPS or DNS-over-TLS, not both")
@@ -199,3 +198,20 @@ def lookup_record(
 	if dot:
 		return query_dot(owner, address=dot, tls_name=tls_name or DEFAULT_DOT_NAME, dnssec=False)
 	return query_system(owner)
+
+
+def lookup_record(
+	domain: str,
+	*,
+	dnssec: bool = False,
+	doh: str | None = None,
+	dot: str | None = None,
+	tls_name: str | None = None,
+) -> LookupResult:
+	return lookup_owner(
+		record_name(domain),
+		dnssec=dnssec,
+		doh=doh,
+		dot=dot,
+		tls_name=tls_name,
+	)

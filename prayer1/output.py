@@ -5,12 +5,13 @@ from __future__ import annotations
 import csv
 import io
 import json
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
-from prayer1.codec import join_txt_strings, split_txt_strings
+from prayer1.codec import MAX_CLOUDFLARE_WIRE, join_txt_strings, split_txt_strings
 from prayer1.comments import comment_for
-from prayer1.domains import fqdn, normalize_domain, record_name
+from prayer1.domains import fqdn, normalize_domain, pq_sig_name, record_name
 from prayer1.errors import PrayerError
 
 FORMATS = ("bind", "csv", "json")
@@ -25,9 +26,12 @@ class Record:
 	value: str
 	ttl: int
 	comment: str | None = None
+	owner_name: str | None = None
 
 	@property
 	def owner(self) -> str:
+		if self.owner_name:
+			return self.owner_name
 		return record_name(self.domain)
 
 	@property
@@ -40,9 +44,28 @@ def bind_quote(chunk: str) -> str:
 	return f'"{escaped}"'
 
 
+def txt_wire_size(owner: str, value: str) -> int:
+	"""Uncompressed DNS wire size of one TXT RR, including owner name."""
+	labels = owner.rstrip(".").split(".")
+	name_size = sum(1 + len(label.encode("ascii")) for label in labels) + 1
+	rdata_size = sum(1 + len(chunk.encode("ascii")) for chunk in split_txt_strings(value))
+	# type, class, ttl, rdlength
+	return name_size + 10 + rdata_size
+
+
+def ensure_cloudflare_txt_limits(record: Record) -> None:
+	size = txt_wire_size(record.owner, record.value)
+	if size > MAX_CLOUDFLARE_WIRE:
+		raise PrayerError(
+			f"TXT record {record.owner} is {size} bytes in wire format; "
+			f"Cloudflare allows at most {MAX_CLOUDFLARE_WIRE}"
+		)
+
+
 def format_bind(records: list[Record], cf_comments: bool) -> str:
 	lines: list[str] = []
 	for record in records:
+		ensure_cloudflare_txt_limits(record)
 		quoted = " ".join(bind_quote(chunk) for chunk in record.strings)
 		line = f"{fqdn(record.owner)} {record.ttl} IN TXT {quoted}"
 		if cf_comments:
@@ -63,6 +86,7 @@ def format_csv(records: list[Record], cf_comments: bool) -> str:
 	writer = csv.DictWriter(buffer, fieldnames=fieldnames, lineterminator="\n")
 	writer.writeheader()
 	for record in records:
+		ensure_cloudflare_txt_limits(record)
 		row = {
 			"name": record.owner,
 			"type": "TXT",
@@ -78,6 +102,7 @@ def format_csv(records: list[Record], cf_comments: bool) -> str:
 def format_json(records: list[Record], cf_comments: bool) -> str:
 	payload = []
 	for record in records:
+		ensure_cloudflare_txt_limits(record)
 		item = {
 			"name": record.owner,
 			"type": "TXT",
@@ -113,10 +138,13 @@ def write_per_domain(
 ) -> list[Path]:
 	directory = Path(outdir)
 	directory.mkdir(parents=True, exist_ok=True)
-	written: list[Path] = []
+	grouped: OrderedDict[str, list[Record]] = OrderedDict()
 	for record in records:
-		path = directory / f"{normalize_domain(record.domain)}.{file_extension(fmt)}"
-		path.write_text(render([record], fmt, cf_comments), encoding="utf-8")
+		grouped.setdefault(normalize_domain(record.domain), []).append(record)
+	written: list[Path] = []
+	for domain, domain_records in grouped.items():
+		path = directory / f"{domain}.{file_extension(fmt)}"
+		path.write_text(render(domain_records, fmt, cf_comments), encoding="utf-8")
 		written.append(path)
 	return written
 
@@ -155,16 +183,30 @@ def make_records(
 	ttl: int,
 	cf_comments: bool,
 	comment_lang: str,
+	pq_sig_value: str | None = None,
 ) -> list[Record]:
+	head_n = normalize_domain(head)
+	hybrid = pq_sig_value is not None
 	records = [
 		Record(
-			domain=normalize_domain(head),
+			domain=head_n,
 			role="head",
 			value=head_value,
 			ttl=ttl,
-			comment=comment_for("head", comment_lang) if cf_comments else None,
+			comment=comment_for("head-hybrid" if hybrid else "head", comment_lang) if cf_comments else None,
 		)
 	]
+	if pq_sig_value is not None:
+		records.append(
+			Record(
+				domain=head_n,
+				role="pq-sig",
+				value=pq_sig_value,
+				ttl=ttl,
+				comment=comment_for("pq-sig", comment_lang) if cf_comments else None,
+				owner_name=pq_sig_name(head_n),
+			)
+		)
 	for domain, value in parked:
 		records.append(
 			Record(

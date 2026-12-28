@@ -4,11 +4,27 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from prayer1.dnslookup import LookupFn, LookupResult, lookup_record
-from prayer1.domains import normalize_domain, record_name
+from prayer1.codec import ALG_ED25519, ALG_HYBRID
+from prayer1.dnslookup import LookupFn, LookupResult, lookup_owner
+from prayer1.domains import normalize_domain, pq_sig_name, record_name
 from prayer1.errors import PrayerError
-from prayer1.keys import fingerprint_hex, parse_fingerprint, parse_public_key, public_key_b64
-from prayer1.records import parse_head_record, parse_parked_record, select_prayer_record
+from prayer1.keys import (
+	fingerprint_hex,
+	hybrid_fingerprint_hex,
+	parse_fingerprint,
+	parse_pq_public_key,
+	parse_public_key,
+	pq_fingerprint_hex,
+	pq_public_key_b64,
+	public_key_b64,
+)
+from prayer1.records import (
+	parse_head_record,
+	parse_parked_record,
+	parse_pq_sig_record,
+	select_prayer_record,
+	verify_pq_signature,
+)
 
 
 @dataclass
@@ -30,6 +46,9 @@ class VerifyReport:
 	dnssec_head: str
 	trust_established: bool
 	trust_sources: list[str]
+	alg: str = ALG_HYBRID
+	ed25519_ok: bool = False
+	mldsa_ok: bool | None = None
 	domains: list[DomainReport] = field(default_factory=list)
 	notes: list[str] = field(default_factory=list)
 	success: bool = False
@@ -38,16 +57,26 @@ class VerifyReport:
 		lines = [
 			f"head: {self.head}",
 			f"record: {record_name(self.head)}",
-			f"signature: {'valid' if self.signature_ok else 'INVALID'}",
-			(
-				"internal key consistency: "
-				+ ("yes (k= in the same record; not a trust source)" if self.internal_key_consistent else "no")
-			),
-			f"pinned key: {self.pinned}",
-			f"dnssec (head): {self.dnssec_head}",
-			"trust sources: " + (", ".join(self.trust_sources) if self.trust_sources else "none"),
-			"owned domains:",
+			f"algorithm: {self.alg}",
+			f"ed25519 signature: {'valid' if self.ed25519_ok else 'INVALID'}",
 		]
+		if self.mldsa_ok is None:
+			lines.append("ml-dsa-44 signature: not applicable")
+		else:
+			lines.append(f"ml-dsa-44 signature: {'valid' if self.mldsa_ok else 'INVALID'}")
+		lines.extend(
+			[
+				f"signature: {'valid' if self.signature_ok else 'INVALID'}",
+				(
+					"internal key consistency: "
+					+ ("yes (published keys only; not a trust source)" if self.internal_key_consistent else "no")
+				),
+				f"pinned key: {self.pinned}",
+				f"dnssec (head): {self.dnssec_head}",
+				"trust sources: " + (", ".join(self.trust_sources) if self.trust_sources else "none"),
+				"owned domains:",
+			]
+		)
 		for item in self.domains:
 			lines.append(
 				f"  {item.domain}: {item.status}; {item.detail}; rcode={item.rcode}; dnssec={item.dnssec}"
@@ -66,8 +95,19 @@ class VerifyReport:
 		return "\n".join(lines) + "\n"
 
 
-def _lookup_values(lookup: LookupFn, domain: str) -> LookupResult:
-	return lookup(domain)
+def _fail_report(head: str, dnssec: str, note: str, alg: str) -> VerifyReport:
+	return VerifyReport(
+		head=head,
+		signature_ok=False,
+		internal_key_consistent=False,
+		pinned="not checked",
+		dnssec_head=dnssec,
+		trust_established=False,
+		trust_sources=[],
+		alg=alg,
+		notes=[note],
+		success=False,
+	)
 
 
 def verify_head(
@@ -75,6 +115,10 @@ def verify_head(
 	*,
 	pubkey: str | None = None,
 	fingerprint: str | None = None,
+	pq_pubkey: str | None = None,
+	pq_fingerprint: str | None = None,
+	hybrid_fingerprint: str | None = None,
+	alg: str = ALG_HYBRID,
 	dnssec: bool = False,
 	doh: str | None = None,
 	dot: str | None = None,
@@ -82,97 +126,169 @@ def verify_head(
 	lookup: LookupFn | None = None,
 ) -> VerifyReport:
 	head_n = normalize_domain(head)
+	if alg not in (ALG_HYBRID, ALG_ED25519):
+		raise PrayerError(f"unsupported algorithm: {alg}")
 	if lookup is None:
 
-		def lookup(domain: str) -> LookupResult:
-			return lookup_record(
-				domain,
+		def lookup(owner: str) -> LookupResult:
+			return lookup_owner(
+				owner,
 				dnssec=dnssec,
 				doh=doh,
 				dot=dot,
 				tls_name=tls_name,
 			)
 
-	head_lookup = _lookup_values(lookup, head_n)
+	head_owner = record_name(head_n)
+	head_lookup = lookup(head_owner)
 	if head_lookup.dnssec == "failed" or head_lookup.rcode == "SERVFAIL":
-		raise PrayerError(f"DNSSEC or resolver failure looking up {record_name(head_n)}")
+		raise PrayerError(f"DNSSEC or resolver failure looking up {head_owner}")
 
 	try:
-		head_value = select_prayer_record(head_lookup.values, record_name(head_n))
+		head_value = select_prayer_record(head_lookup.values, head_owner)
 		parsed = parse_head_record(head_value, head_n)
 	except PrayerError as exc:
-		report = VerifyReport(
-			head=head_n,
-			signature_ok=False,
-			internal_key_consistent=False,
-			pinned="not checked",
-			dnssec_head=head_lookup.dnssec,
-			trust_established=False,
-			trust_sources=[],
-			notes=[str(exc)],
-			success=False,
-		)
-		return report
+		return _fail_report(head_n, head_lookup.dnssec, str(exc), alg)
 
-	signature_ok = bool(parsed["signature_ok"])
+	record_alg = str(parsed["alg"])
+	if alg == ALG_HYBRID and record_alg != ALG_HYBRID:
+		return _fail_report(
+			head_n,
+			head_lookup.dnssec,
+			"downgrade rejected: hybrid verification expected, but the head record is Ed25519-only",
+			record_alg,
+		)
+	if alg == ALG_ED25519 and record_alg == ALG_HYBRID:
+		return _fail_report(
+			head_n,
+			head_lookup.dnssec,
+			"head record is hybrid; verify with --alg hybrid so both signatures are required",
+			record_alg,
+		)
+
+	ed_ok = bool(parsed["ed25519_ok"])
+	pq_ok: bool | None = None
+	pq_lookup_status = head_lookup.dnssec
+	if record_alg == ALG_HYBRID:
+		pq_owner = pq_sig_name(head_n)
+		pq_lookup = lookup(pq_owner)
+		pq_lookup_status = pq_lookup.dnssec
+		if pq_lookup.dnssec == "failed" or pq_lookup.rcode == "SERVFAIL":
+			raise PrayerError(f"DNSSEC or resolver failure looking up {pq_owner}")
+		try:
+			pq_value = select_prayer_record(pq_lookup.values, pq_owner)
+			pq_parsed = parse_pq_sig_record(pq_value)
+			pq_ok = verify_pq_signature(
+				parsed["pq_public_key"],  # type: ignore[arg-type]
+				pq_parsed["signature"],  # type: ignore[arg-type]
+				head_n,
+				str(parsed["payload"]),
+			)
+		except PrayerError as exc:
+			return _fail_report(head_n, head_lookup.dnssec, str(exc), record_alg)
+
+	signature_ok = ed_ok and (pq_ok is True if record_alg == ALG_HYBRID else True)
 	record_key_b64 = str(parsed["public_key_b64"])
 	record_fp = fingerprint_hex(record_key_b64)
+	pq_key_b64 = str(parsed["pq_public_key_b64"]) if record_alg == ALG_HYBRID else None
+	pq_fp = pq_fingerprint_hex(pq_key_b64) if pq_key_b64 else None
+	hybrid_fp = hybrid_fingerprint_hex(record_key_b64, pq_key_b64) if pq_key_b64 is not None else None
 
+	pin_requested = any([pubkey, fingerprint, pq_pubkey, pq_fingerprint, hybrid_fingerprint])
 	pinned_status = "not provided"
 	pin_ok = False
-	if pubkey:
-		pinned_key = parse_public_key(pubkey)
-		pinned_b64 = public_key_b64(pinned_key)
-		if pinned_b64 == record_key_b64:
-			pinned_status = "match"
-			pin_ok = True
-		else:
-			pinned_status = "MISMATCH"
-	if fingerprint:
-		expected = parse_fingerprint(fingerprint)
-		if expected == record_fp:
-			if pinned_status == "not provided":
-				pinned_status = "fingerprint match"
-			elif pinned_status == "match":
-				pinned_status = "match (key and fingerprint)"
-			pin_ok = pin_ok or pinned_status.startswith("fingerprint")
-			if pinned_status == "match":
+	if record_alg == ALG_HYBRID:
+		if pin_requested:
+			ed_match = True
+			pq_match = True
+			parts: list[str] = []
+			if pubkey:
+				ed_match = public_key_b64(parse_public_key(pubkey)) == record_key_b64
+				parts.append("Ed25519 match" if ed_match else "Ed25519 MISMATCH")
+			if fingerprint:
+				fp_match = parse_fingerprint(fingerprint) == record_fp
+				ed_match = ed_match and fp_match
+				parts.append("Ed25519 fingerprint match" if fp_match else "Ed25519 fingerprint MISMATCH")
+			if pq_pubkey:
+				pq_match = pq_public_key_b64(parse_pq_public_key(pq_pubkey)) == pq_key_b64
+				parts.append("ML-DSA match" if pq_match else "ML-DSA MISMATCH")
+			if pq_fingerprint:
+				pq_fp_match = parse_fingerprint(pq_fingerprint) == pq_fp
+				pq_match = pq_match and pq_fp_match
+				parts.append("ML-DSA fingerprint match" if pq_fp_match else "ML-DSA fingerprint MISMATCH")
+			if hybrid_fingerprint:
+				hybrid_match = parse_fingerprint(hybrid_fingerprint) == hybrid_fp
+				parts.append("hybrid fingerprint match" if hybrid_match else "hybrid fingerprint MISMATCH")
+				ed_match = ed_match and hybrid_match
+				pq_match = pq_match and hybrid_match
+			covers_ed = bool(pubkey or fingerprint or hybrid_fingerprint)
+			covers_pq = bool(pq_pubkey or pq_fingerprint or hybrid_fingerprint)
+			if not covers_ed or not covers_pq:
+				pinned_status = "incomplete (hybrid pinning must cover both public keys)"
+				pin_ok = False
+			elif ed_match and pq_match:
+				pinned_status = "; ".join(parts) if parts else "match"
 				pin_ok = True
-			if expected == record_fp and pubkey:
-				# already compared key; fingerprint must also match that key
-				if fingerprint_hex(parse_public_key(pubkey)) != expected:
-					pinned_status = "MISMATCH"
-					pin_ok = False
-		else:
-			pinned_status = "fingerprint MISMATCH"
+			else:
+				pinned_status = "; ".join(parts) if parts else "MISMATCH"
+				pin_ok = False
+	else:
+		if pq_pubkey or pq_fingerprint or hybrid_fingerprint:
+			pinned_status = "ML-DSA pin provided for an Ed25519-only record"
 			pin_ok = False
+		elif pubkey:
+			if public_key_b64(parse_public_key(pubkey)) == record_key_b64:
+				pinned_status = "match"
+				pin_ok = True
+			else:
+				pinned_status = "MISMATCH"
+		if fingerprint and pinned_status != "MISMATCH":
+			if parse_fingerprint(fingerprint) == record_fp:
+				pinned_status = (
+					"fingerprint match" if pinned_status == "not provided" else "match (key and fingerprint)"
+				)
+				pin_ok = True
+			else:
+				pinned_status = "fingerprint MISMATCH"
+				pin_ok = False
 
 	trust_sources: list[str] = []
 	if pin_ok and signature_ok:
 		trust_sources.append("pinned-key")
-	if dnssec and head_lookup.dnssec == "secure" and signature_ok:
+	head_secure = head_lookup.dnssec == "secure"
+	pq_secure = pq_lookup_status == "secure" if record_alg == ALG_HYBRID else True
+	if dnssec and head_secure and pq_secure and signature_ok:
 		trust_sources.append("dnssec")
 	trust_established = bool(trust_sources)
 
 	notes = [
-		"The public key inside the head record only proves internal consistency.",
+		"The public keys inside the published records only prove internal consistency.",
 		"A network attacker can forge unsigned DNS answers unless DNSSEC is validated "
 		"on a protected path to a trusted resolver.",
 		"Parked back-pointers are claims of agreement; they are not covered by the head signature.",
 		"prayer1 does not follow head= chains beyond the verified own= list.",
+		"Hybrid prayer1 signatures are post-quantum, but DNSSEC on most zones "
+		"still uses classical algorithms.",
 	]
 	if dnssec and head_lookup.dnssec == "insecure":
 		notes.append("Head zone DNSSEC status is insecure (unsigned or not validated).")
+	if dnssec and record_alg == ALG_HYBRID and pq_lookup_status == "insecure":
+		notes.append("ML-DSA signature record DNSSEC status is insecure.")
 	if not dnssec:
 		notes.append(
 			"DNSSEC was not checked. Pass --dnssec to query a validating resolver over DoH or DoT."
+		)
+	if alg == ALG_HYBRID:
+		notes.append(
+			"Hybrid verification requires both Ed25519 and ML-DSA-44 signatures. "
+			"Ed25519-only records are rejected as a downgrade."
 		)
 
 	domain_reports: list[DomainReport] = []
 	backpointers_ok = True
 	own = list(parsed["own"])
 	for domain in own:
-		item_lookup = _lookup_values(lookup, domain)
+		item_lookup = lookup(record_name(domain))
 		if item_lookup.dnssec == "failed" or item_lookup.rcode == "SERVFAIL":
 			raise PrayerError(f"DNSSEC or resolver failure looking up {record_name(domain)}")
 		try:
@@ -219,7 +335,6 @@ def verify_head(
 				)
 			)
 
-	# If DNSSEC is the only trust source, parked answers must also be secure.
 	if trust_sources == ["dnssec"]:
 		insecure_parked = [item.domain for item in domain_reports if item.dnssec != "secure"]
 		if insecure_parked:
@@ -229,9 +344,8 @@ def verify_head(
 				+ ", ".join(insecure_parked)
 			)
 
-	pin_required = bool(pubkey or fingerprint)
 	success = signature_ok and trust_established and backpointers_ok
-	if pin_required and not pin_ok:
+	if pin_requested and not pin_ok:
 		success = False
 
 	return VerifyReport(
@@ -242,6 +356,9 @@ def verify_head(
 		dnssec_head=head_lookup.dnssec,
 		trust_established=trust_established,
 		trust_sources=trust_sources,
+		alg=record_alg,
+		ed25519_ok=ed_ok,
+		mldsa_ok=pq_ok,
 		domains=domain_reports,
 		notes=notes,
 		success=success,

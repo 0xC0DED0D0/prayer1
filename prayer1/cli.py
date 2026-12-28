@@ -7,14 +7,21 @@ import sys
 from pathlib import Path
 
 from prayer1 import __version__
+from prayer1.codec import ALG_ED25519, ALG_HYBRID
 from prayer1.comments import comment_for
 from prayer1.domains import normalize_domain
 from prayer1.errors import PrayerError
 from prayer1.keys import (
 	DEFAULT_KEY_PATH,
+	DEFAULT_PQ_KEY_PATH,
 	fingerprint_hex,
+	hybrid_fingerprint_hex,
+	load_or_create_pq_private_key,
 	load_or_create_private_key,
+	load_pq_private_key,
 	load_private_key,
+	pq_fingerprint_hex,
+	pq_public_key_b64,
 	public_key_b64,
 )
 from prayer1.output import (
@@ -25,7 +32,7 @@ from prayer1.output import (
 	render,
 	write_per_domain,
 )
-from prayer1.records import build_parked_record, sign_head_record
+from prayer1.records import build_parked_record, sign_head_record, sign_hybrid_records
 from prayer1.verify import verify_head
 
 
@@ -55,7 +62,18 @@ def build_parser() -> argparse.ArgumentParser:
 		help="optional free text stored on each parked record (unsigned)",
 	)
 	generate.add_argument("--set", dest="set_name", default="guardian", help="set= label")
+	generate.add_argument(
+		"--alg",
+		choices=(ALG_HYBRID, ALG_ED25519),
+		default=ALG_HYBRID,
+		help="signature scheme (default: hybrid Ed25519 + ML-DSA-44)",
+	)
 	generate.add_argument("--key", default=DEFAULT_KEY_PATH, help="Ed25519 PKCS8 PEM private key")
+	generate.add_argument(
+		"--pq-key",
+		default=DEFAULT_PQ_KEY_PATH,
+		help="ML-DSA-44 PKCS8 PEM private key",
+	)
 	generate.add_argument(
 		"--format",
 		choices=FORMATS,
@@ -89,8 +107,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 	verify = sub.add_parser("verify", help="read DNS and report what was verified")
 	verify.add_argument("--head", required=True, help="head domain to verify")
+	verify.add_argument(
+		"--alg",
+		choices=(ALG_HYBRID, ALG_ED25519),
+		default=ALG_HYBRID,
+		help="expected signature scheme (default: hybrid)",
+	)
 	verify.add_argument("--pubkey", help="pinned base64 Ed25519 public key")
-	verify.add_argument("--fingerprint", help="pinned SHA-256 fingerprint of the raw public key")
+	verify.add_argument("--fingerprint", help="pinned SHA-256 fingerprint of the raw Ed25519 key")
+	verify.add_argument("--pq-pubkey", help="pinned base64 ML-DSA-44 public key")
+	verify.add_argument(
+		"--pq-fingerprint",
+		help="pinned SHA-256 fingerprint of the raw ML-DSA-44 public key",
+	)
+	verify.add_argument(
+		"--hybrid-fingerprint",
+		help="pinned SHA-256 fingerprint of both raw public keys concatenated",
+	)
 	verify.add_argument(
 		"--dnssec",
 		action="store_true",
@@ -108,12 +141,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 	pubkey = sub.add_parser(
 		"pubkey",
-		help="print the public key and fingerprint; never the private key",
+		help="print the public keys and fingerprints; never the private keys",
 	)
 	pubkey.add_argument(
 		"--key",
 		default=DEFAULT_KEY_PATH,
 		help="Ed25519 PKCS8 PEM private key",
+	)
+	pubkey.add_argument(
+		"--pq-key",
+		default=DEFAULT_PQ_KEY_PATH,
+		help="ML-DSA-44 PKCS8 PEM private key",
 	)
 
 	return parser
@@ -132,7 +170,26 @@ def cmd_generate(args: argparse.Namespace) -> int:
 	print(f"public key: {public_key_b64(private_key.public_key())}", file=sys.stderr)
 	print(f"fingerprint: {fingerprint_hex(private_key.public_key())}", file=sys.stderr)
 
-	head_value = sign_head_record(head, own, args.text, private_key, args.set_name)
+	pq_sig_value = None
+	if args.alg == ALG_HYBRID:
+		pq_key, pq_created = load_or_create_pq_private_key(args.pq_key)
+		if pq_created:
+			print(
+				f"generated ML-DSA private key at {args.pq_key} (mode 0600); keep it offline",
+				file=sys.stderr,
+			)
+		print(f"ml-dsa public key: {pq_public_key_b64(pq_key.public_key())}", file=sys.stderr)
+		print(f"ml-dsa fingerprint: {pq_fingerprint_hex(pq_key.public_key())}", file=sys.stderr)
+		print(
+			"hybrid fingerprint: " + hybrid_fingerprint_hex(private_key.public_key(), pq_key.public_key()),
+			file=sys.stderr,
+		)
+		head_value, pq_sig_value = sign_hybrid_records(
+			head, own, args.text, private_key, pq_key, args.set_name
+		)
+	else:
+		head_value = sign_head_record(head, own, args.text, private_key, args.set_name)
+
 	parked = [(domain, build_parked_record(head, args.parked_text)) for domain in own]
 	if args.ttl is not None:
 		ttl = args.ttl
@@ -143,9 +200,19 @@ def cmd_generate(args: argparse.Namespace) -> int:
 	if ttl < 0:
 		raise PrayerError("TTL must be zero or positive")
 	if args.cf_comments:
-		comment_for("head", args.comment_lang)
+		comment_for("head-hybrid" if args.alg == ALG_HYBRID else "head", args.comment_lang)
 		comment_for("parked", args.comment_lang)
-	records = make_records(head, head_value, parked, ttl, args.cf_comments, args.comment_lang)
+		if args.alg == ALG_HYBRID:
+			comment_for("pq-sig", args.comment_lang)
+	records = make_records(
+		head,
+		head_value,
+		parked,
+		ttl,
+		args.cf_comments,
+		args.comment_lang,
+		pq_sig_value=pq_sig_value,
+	)
 	if args.outdir:
 		written = write_per_domain(records, args.format, args.cf_comments, args.outdir)
 		for path in written:
@@ -162,14 +229,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
 def cmd_verify(args: argparse.Namespace) -> int:
 	if args.dnssec and args.doh and args.dot:
 		raise PrayerError("choose either --doh or --dot")
-	if (args.doh or args.dot) and not args.dnssec:
-		# Protected transport without claiming DNSSEC is allowed, but DNSSEC stays unchecked
-		# unless --dnssec is set. Lookups still use the chosen transport.
-		pass
 	report = verify_head(
 		args.head,
 		pubkey=args.pubkey,
 		fingerprint=args.fingerprint,
+		pq_pubkey=args.pq_pubkey,
+		pq_fingerprint=args.pq_fingerprint,
+		hybrid_fingerprint=args.hybrid_fingerprint,
+		alg=args.alg,
 		dnssec=args.dnssec,
 		doh=args.doh,
 		dot=args.dot,
@@ -186,6 +253,14 @@ def cmd_pubkey(args: argparse.Namespace) -> int:
 	private_key = load_private_key(path)
 	print(f"public key: {public_key_b64(private_key.public_key())}")
 	print(f"fingerprint: {fingerprint_hex(private_key.public_key())}")
+	pq_path = Path(args.pq_key)
+	if pq_path.exists():
+		pq_key = load_pq_private_key(pq_path)
+		print(f"ml-dsa public key: {pq_public_key_b64(pq_key.public_key())}")
+		print(f"ml-dsa fingerprint: {pq_fingerprint_hex(pq_key.public_key())}")
+		print(
+			"hybrid fingerprint: " + hybrid_fingerprint_hex(private_key.public_key(), pq_key.public_key())
+		)
 	return 0
 
 
