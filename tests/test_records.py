@@ -5,6 +5,7 @@ from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA44PrivateKey
 from prayer1.errors import PrayerError
 from prayer1.records import (
 	build_parked_record,
+	is_prayer_record,
 	parse_head_record,
 	parse_parked_record,
 	parse_pq_sig_record,
@@ -40,6 +41,32 @@ def test_parked_record_roundtrip():
 	parsed = parse_parked_record(value)
 	assert parsed["head"] == "example.com"
 	assert parsed["text"] == "note; two"
+
+
+def test_prayer10_is_not_prayer1():
+	assert is_prayer_record("v=prayer1; head=example.com") is True
+	assert is_prayer_record("v=prayer10; head=example.com") is False
+	selected = select_prayer_record(
+		["v=prayer10; head=example.net", "v=prayer1; head=example.com"],
+		"_prayer.example.org",
+	)
+	assert selected == "v=prayer1; head=example.com"
+
+
+def test_unrelated_txt_does_not_hide_prayer_record():
+	selected = select_prayer_record(
+		["v=spf1 include:example.com ~all", "v=prayer1; head=example.com"],
+		"_prayer.example.net",
+	)
+	assert selected == "v=prayer1; head=example.com"
+
+
+def test_parse_rejects_invalid_own_domain():
+	key = Ed25519PrivateKey.generate()
+	value = sign_head_record("example.com", ["example.net"], "hello", key)
+	tampered = value.replace("own=example.net", "own=example.com/evil")
+	with pytest.raises(PrayerError):
+		parse_head_record(tampered, "example.com")
 
 
 def test_ambiguous_multiple_records():

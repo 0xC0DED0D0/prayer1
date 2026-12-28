@@ -134,9 +134,14 @@ def build_parked_record(head: str, text: str | None = None) -> str:
 	return value
 
 
+def is_prayer_record(value: str) -> bool:
+	"""True only for the exact v=prayer1 version tag."""
+	return value == "v=prayer1" or value.startswith("v=prayer1;")
+
+
 def select_prayer_record(values: list[str], owner: str) -> str:
 	"""Pick the single v=prayer1 record. Do not join across records."""
-	matches = [value for value in values if value.startswith("v=prayer1")]
+	matches = [value for value in values if is_prayer_record(value)]
 	if not matches:
 		raise PrayerError(f"no v=prayer1 TXT record at {owner}")
 	if len(matches) > 1:

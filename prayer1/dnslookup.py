@@ -17,7 +17,7 @@ import dns.rcode
 import dns.rdatatype
 import dns.resolver
 
-from prayer1.codec import join_txt_strings
+from prayer1.codec import try_join_txt_strings
 from prayer1.domains import record_name
 from prayer1.errors import PrayerError
 
@@ -53,7 +53,9 @@ def _txt_values(response: dns.message.Message, owner: str) -> list[str]:
 			# of prayer claims. CNAME at _prayer is unusual; ignore other names.
 			continue
 		for rdata in rrset:
-			values.append(join_txt_strings(rdata.strings))
+			joined = try_join_txt_strings(rdata.strings)
+			if joined is not None:
+				values.append(joined)
 	return values
 
 
@@ -169,7 +171,9 @@ def query_system(owner: str) -> LookupResult:
 	values: list[str] = []
 	if answer.rrset is not None:
 		for rdata in answer.rrset:
-			values.append(join_txt_strings(rdata.strings))
+			joined = try_join_txt_strings(rdata.strings)
+			if joined is not None:
+				values.append(joined)
 	return LookupResult(
 		owner=owner,
 		values=values,

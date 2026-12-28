@@ -108,12 +108,20 @@ def join_txt_strings(strings: Iterable[bytes | str]) -> str:
 	return text
 
 
+def try_join_txt_strings(strings: Iterable[bytes | str]) -> str | None:
+	"""Join one TXT RR, or return None if it cannot be a prayer1 value."""
+	try:
+		return join_txt_strings(strings)
+	except (PrayerError, UnicodeEncodeError):
+		return None
+
+
 def parse_fields(value: str) -> dict[str, str]:
 	"""Parse `; `-separated key=value fields. Reject duplicates."""
 	require_printable_ascii(value, "record value")
 	if value.endswith(";") or value.endswith(" "):
 		raise PrayerError("record value must not end with a semicolon or space")
-	if not value.startswith(VERSION):
+	if value != VERSION and not value.startswith(VERSION + ";"):
 		raise PrayerError("record does not start with v=prayer1")
 	parts = value.split(FIELD_SPLIT)
 	fields: dict[str, str] = {}

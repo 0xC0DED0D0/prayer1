@@ -21,3 +21,21 @@ def test_reject_empty_and_root():
 		normalize_domain(" ")
 	with pytest.raises(PrayerError):
 		normalize_domain(".")
+
+
+@pytest.mark.parametrize(
+	"value",
+	[
+		"example.com/evil",
+		"http://example.com",
+		"example.com:53",
+		"example.com@x",
+		"-bad.example.com",
+		"bad-.example.com",
+		"example..com",
+		"*.example.com",
+	],
+)
+def test_reject_invalid_hostnames(value):
+	with pytest.raises(PrayerError):
+		normalize_domain(value)
