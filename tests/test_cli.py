@@ -493,12 +493,12 @@ def test_generate_wikisource_rejects_source_combination(capsys):
 	assert "either --wikisource or --source" in capsys.readouterr().err
 
 
-def test_version_is_0_6_0(capsys):
+def test_version_is_0_6_1(capsys):
 	try:
 		main(["--version"])
 	except SystemExit as exc:
 		assert exc.code == 0
-	assert "0.6.0" in capsys.readouterr().out
+	assert "0.6.1" in capsys.readouterr().out
 
 
 def test_default_generate_writes_bind_file_and_stdout_summary(tmp_path, monkeypatch, capsys):
