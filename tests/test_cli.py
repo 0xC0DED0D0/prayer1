@@ -1,7 +1,8 @@
 import json
 from io import StringIO
 
-from prayer1.cli import main
+from prayer1.budget import PRE_EDNS0_UDP_LIMIT, pre_edns0_budget
+from prayer1.cli import _choose_random_prayers, main
 from prayer1.dnslookup import LookupResult, TxtAnswer
 from prayer1.output import parse_bind_txt
 from prayer1.sources import bundled_prayers
@@ -492,12 +493,12 @@ def test_generate_wikisource_rejects_source_combination(capsys):
 	assert "either --wikisource or --source" in capsys.readouterr().err
 
 
-def test_version_is_0_5_0(capsys):
+def test_version_is_0_6_0(capsys):
 	try:
 		main(["--version"])
 	except SystemExit as exc:
 		assert exc.code == 0
-	assert "0.5.0" in capsys.readouterr().out
+	assert "0.6.0" in capsys.readouterr().out
 
 
 def test_default_generate_writes_bind_file_and_stdout_summary(tmp_path, monkeypatch, capsys):
@@ -645,11 +646,16 @@ def test_short_help_and_full_help(capsys):
 		"--no-suffix",
 		"--source",
 		"--apex",
+		"--no-apex",
+		"--pre-edns0",
+		"--no-pre-edns0",
 		"--ascii-fold",
+		"--no-ascii-fold",
 		"--fit",
 		"--no-fit",
 		"--format",
 		"--cf-comments",
+		"--no-cf-comments",
 		"--comment-lang",
 		"--ttl",
 		"--outdir",
@@ -657,6 +663,10 @@ def test_short_help_and_full_help(capsys):
 		"--output",
 		"-o",
 		"--stdout",
+		"--no-stdout",
+		"--no-stdin",
+		"--no-random",
+		"--no-json",
 		"--version",
 		"-h",
 		"--help",
@@ -668,3 +678,376 @@ def test_short_help_and_full_help(capsys):
 	assert "_prayer.<domain>" in generate_full
 	assert "<domain>.prayer1.bind" in generate_full
 	assert "random" in generate_full.lower()
+	assert "512" in generate_full
+	assert "wire_len(owner)" in generate_full
+	assert "180 B" in generate_full
+	assert "each domain receives its own prayer" in generate_full
+	assert "--pre-edns0" in generate_short
+	assert "--apex" in generate_short
+	assert "--prayer" in generate_short
+	assert "--no-fit" in generate_short
+	assert "--no-prefix" in generate_short
+	assert "--no-suffix" in generate_short
+	assert "--stdout" in generate_short
+	assert "wire_len(owner)" not in generate_short
+	assert "(default)" in generate_full
+	assert "Later flags override earlier ones" in generate_full
+	assert "--no-apex" in generate_full
+	assert "--fit (default)" in generate_full
+	assert "--no-apex (default)" in generate_full
+	assert "--no-pre-edns0 (default)" in generate_full
+	assert "--no-stdout (default)" in generate_full
+	assert len(generate_short) < len(generate_full)
+
+
+def _bind_value(path):
+	return parse_bind_txt(path.read_text(encoding="utf-8"))[0][2]
+
+
+def test_pre_edns0_fit_prayer_owner_reports_budget(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--prayer",
+			"adoro-te-devote",
+			"--pre-edns0",
+		]
+	)
+	assert code == 0
+	value = _bind_value(tmp_path / "example.com.prayer1.bind")
+	budget = pre_edns0_budget("_prayer.example.com", apex=False)
+	assert value.startswith("v=prayer1 +JMJ+ ")
+	assert value.endswith("Amen.")
+	assert len(value.encode("ascii")) <= budget.txt_budget
+	assert len(value.encode("ascii")) <= 255
+	wire = budget.estimated_wire_size(value)
+	assert wire <= PRE_EDNS0_UDP_LIMIT
+	out = capsys.readouterr().out
+	assert "Pre-EDNS0" in out
+	assert f"{len(value.encode('ascii'))}" in out
+	assert f"{wire} / 512" in out
+	assert "bytes remaining" in out
+	assert "wire_len(owner)" in out
+
+
+def test_pre_edns0_fit_apex_reserves_headroom(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--prayer",
+			"adoro-te-devote",
+			"--apex",
+			"--pre-edns0",
+		]
+	)
+	assert code == 0
+	parsed = parse_bind_txt((tmp_path / "example.com.prayer1.bind").read_text(encoding="utf-8"))
+	assert parsed[0][0] == "example.com"
+	value = parsed[0][2]
+	budget = pre_edns0_budget("example.com", apex=True)
+	assert budget.headroom == 180
+	assert len(value.encode("ascii")) <= budget.txt_budget
+	wire = budget.estimated_wire_size(value)
+	assert wire <= PRE_EDNS0_UDP_LIMIT
+	out = capsys.readouterr().out
+	assert "180 B" in out
+	assert f"{wire} / 512" in out
+	assert "apex headroom reserved" in out
+
+
+def test_pre_edns0_no_fit_fails_when_over_budget(capsys):
+	text = "Long prayer text. " * 40
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--text",
+			text,
+			"--pre-edns0",
+			"--no-fit",
+			"--stdout",
+		]
+	)
+	assert code == 2
+	err = capsys.readouterr().err
+	assert "--pre-edns0" in err
+	assert "512" in err
+	assert "bytes" in err
+
+
+def test_pre_edns0_random_fit_and_no_fit_validation(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--random",
+			"--seed",
+			"3",
+			"--pre-edns0",
+		]
+	)
+	assert code == 0
+	value = _bind_value(tmp_path / "example.com.prayer1.bind")
+	assert len(value.encode("ascii")) <= 255
+	assert "Pre-EDNS0: on" in capsys.readouterr().out
+
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.net",
+			"--prayer",
+			"adoro-te-devote",
+			"--pre-edns0",
+			"--no-fit",
+		]
+	)
+	assert code == 2
+	err = capsys.readouterr().err
+	assert "adoro-te-devote" in err
+	assert "--pre-edns0" in err
+	assert "512" in err
+
+
+def test_domains_random_gives_each_domain_its_own_prayer(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	code = main(
+		[
+			"generate",
+			"--domains",
+			"example.com",
+			"example.net",
+			"--random",
+			"--seed",
+			"11",
+		]
+	)
+	assert code == 0
+	com = _bind_value(tmp_path / "example.com.prayer1.bind")
+	net = _bind_value(tmp_path / "example.net.prayer1.bind")
+	assert com != net
+	out = capsys.readouterr().out
+	assert "each domain received its own prayer" in out
+	assert "example.com:" in out
+	assert "example.net:" in out
+	assert "example.com.prayer1.bind" in out
+	assert "example.net.prayer1.bind" in out
+	assert "Fit: on" in out
+
+
+def test_domains_default_random_gives_each_domain_its_own_prayer(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	code = main(["generate", "--domains", "example.com", "example.net", "--seed", "11"])
+	assert code == 0
+	com = _bind_value(tmp_path / "example.com.prayer1.bind")
+	net = _bind_value(tmp_path / "example.net.prayer1.bind")
+	assert com != net
+	out = capsys.readouterr().out
+	assert "example.com:" in out
+	assert "example.net:" in out
+
+
+def test_domains_random_seed_is_deterministic(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	args = [
+		"generate",
+		"--domains",
+		"example.com",
+		"example.net",
+		"--random",
+		"--seed",
+		"11",
+	]
+	assert main(args) == 0
+	first_com = _bind_value(tmp_path / "example.com.prayer1.bind")
+	first_net = _bind_value(tmp_path / "example.net.prayer1.bind")
+	first_out = capsys.readouterr().out
+	assert main(args) == 0
+	assert _bind_value(tmp_path / "example.com.prayer1.bind") == first_com
+	assert _bind_value(tmp_path / "example.net.prayer1.bind") == first_net
+	assert capsys.readouterr().out == first_out
+
+
+def test_domains_explicit_prayer_is_reused(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	code = main(
+		[
+			"generate",
+			"--domains",
+			"example.com",
+			"example.net",
+			"--prayer",
+			"gloria",
+		]
+	)
+	assert code == 0
+	com = _bind_value(tmp_path / "example.com.prayer1.bind")
+	net = _bind_value(tmp_path / "example.net.prayer1.bind")
+	assert com == net
+	out = capsys.readouterr().out
+	assert "selected with --prayer" in out
+	assert "example.com.prayer1.bind" in out
+	assert "example.net.prayer1.bind" in out
+
+
+def test_random_selection_cycles_when_more_domains_than_prayers():
+	prayers = bundled_prayers()[:2]
+	chosen = _choose_random_prayers(prayers, 3, 5)
+	assert len(chosen) == 3
+	assert {item.id for item in chosen} == {prayers[0].id, prayers[1].id}
+	assert chosen[0].id == chosen[2].id or chosen[1].id == chosen[2].id
+	assert _choose_random_prayers(prayers, 3, 5) == chosen
+
+
+def test_domains_random_cycles_when_more_domains_than_prayers(tmp_path, monkeypatch, capsys):
+	domains = [f"d{index}.example.com" for index in range(len(bundled_prayers()) + 1)]
+	monkeypatch.chdir(tmp_path)
+	args = ["generate", "--domains", *domains, "--random", "--seed", "5"]
+	assert main(args) == 0
+	values = [_bind_value(tmp_path / f"{domain}.prayer1.bind") for domain in domains]
+	assert len(values) == len(domains)
+	assert len(set(values)) <= len(bundled_prayers())
+	out = capsys.readouterr().out
+	assert f"{domains[-1]}:" in out
+	assert f"{domains[-1]}.prayer1.bind" in out
+
+
+def test_last_flag_wins_fit(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	text = "Long prayer text. " * 30
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.com",
+				"--text",
+				text,
+				"--no-fit",
+				"--fit",
+			]
+		)
+		== 0
+	)
+	value = _bind_value(tmp_path / "example.com.prayer1.bind")
+	assert len(value.encode("ascii")) <= 255
+	assert "Fit: on" in capsys.readouterr().out
+
+
+def test_last_flag_wins_apex_and_pre_edns0(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.com",
+				"--prayer",
+				"kyrie",
+				"--apex",
+				"--no-apex",
+				"--pre-edns0",
+				"--no-pre-edns0",
+			]
+		)
+		== 0
+	)
+	parsed = parse_bind_txt((tmp_path / "example.com.prayer1.bind").read_text(encoding="utf-8"))
+	assert parsed[0][0] == "_prayer.example.com"
+	out = capsys.readouterr().out
+	assert "Pre-EDNS0" not in out
+	assert "_prayer.example.com" in out
+
+
+def test_last_flag_wins_prefix_and_suffix(tmp_path, monkeypatch):
+	monkeypatch.chdir(tmp_path)
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.com",
+				"--text",
+				"Kyrie, eleison.",
+				"--no-prefix",
+				"--prefix",
+				"INRI",
+				"--no-suffix",
+				"--suffix",
+				"Fiat.",
+			]
+		)
+		== 0
+	)
+	assert _bind_value(tmp_path / "example.com.prayer1.bind") == "v=prayer1 INRI Kyrie, eleison. Fiat."
+
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.net",
+				"--text",
+				"Kyrie, eleison.",
+				"--prefix",
+				"INRI",
+				"--no-prefix",
+				"--suffix",
+				"Fiat.",
+				"--no-suffix",
+			]
+		)
+		== 0
+	)
+	assert _bind_value(tmp_path / "example.net.prayer1.bind") == "v=prayer1 Kyrie, eleison."
+
+
+def test_last_flag_wins_stdout(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.com",
+				"--prayer",
+				"kyrie",
+				"--stdout",
+				"--no-stdout",
+			]
+		)
+		== 0
+	)
+	captured = capsys.readouterr()
+	assert (tmp_path / "example.com.prayer1.bind").is_file()
+	assert "IN TXT" not in captured.out
+	assert "Wrote:" in captured.out
+
+
+def test_no_random_requires_explicit_source(capsys):
+	assert main(["generate", "--domain", "example.com", "--no-random"]) == 2
+	assert "--no-random requires" in capsys.readouterr().err
+
+
+def test_read_no_apex_overrides_apex(monkeypatch, capsys):
+	def fake_query(owner):
+		assert owner == "_prayer.example.com"
+		return LookupResult(
+			owner=owner,
+			records=[TxtAnswer("v=prayer1 Kyrie, eleison.", 1)],
+			rcode="NOERROR",
+			dnssec_ad=False,
+		)
+
+	monkeypatch.setattr("prayer1.cli.query_txt", fake_query)
+	assert main(["read", "example.com", "--apex", "--no-apex"]) == 0
+	assert "owner: _prayer.example.com" in capsys.readouterr().out

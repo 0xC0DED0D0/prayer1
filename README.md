@@ -1,6 +1,6 @@
 # prayer1
 
-`prayer1` is a small Python CLI that generates and reads unsigned prayer DNS TXT records. Version 0.5.0 keeps that single job, writes BIND files by default, and prints a runtime summary of what was generated. Domain chaining, signatures, and key management now live in the separate `domkin` project.
+`prayer1` is a small Python CLI that generates and reads unsigned prayer DNS TXT records. Version 0.6.0 keeps that single job, writes BIND files by default, and prints a runtime summary of what was generated. Domain chaining, signatures, and key management now live in the separate `domkin` project.
 
 The tool writes zone files and reads DNS. It never changes DNS, never asks for registrar credentials, and never publishes keys.
 
@@ -35,15 +35,67 @@ Rules:
 
 ## Owner name
 
-The default owner name is the underscored node `_prayer.<domain>.`, following the underscored name practice in RFC 8552. That keeps the record away from apex TXT records such as SPF, DMARC, and domain-verification values, and it avoids CNAME clashes at names that already have other data.
+The default owner name is the underscored node `_prayer.<domain>.`, following the underscored name practice in RFC 8552. That keeps the record away from apex TXT records such as SPF and domain-verification values, and it avoids CNAME clashes at names that already have other data.
 
 `--apex` writes or reads `<domain>.` instead. Use it only when you explicitly want the record at the zone apex. Prefer `_prayer.<domain>` so the apex stays uncluttered.
 
 Domains are lowercased, converted to IDNA A-labels, and stored without a trailing dot. Names that contain `/`, whitespace, or invalid labels are rejected.
 
+### Why `_prayer.<domain>` is the default
+
+A plain `dig TXT example.com` is an apex TXT lookup. Most zones already publish several TXT records at that name: an SPF policy, one or more domain-verification strings, and sometimes other vendor tokens. Putting `v=prayer1` at `_prayer.example.com` leaves that apex RRset unchanged, so SPF lookups stay as small as the zone owner already made them.
+
+The underscored name is a dedicated prayer node. A resolver that asks for `_prayer.example.com TXT` receives the prayer record, not the rest of the zone's TXT clutter.
+
+### What `--apex` gives you
+
+`--apex` publishes the same `v=prayer1` value at `example.com` itself. The practical gain is immediate visibility: `dig TXT example.com` shows the prayer next to the other apex TXT records, with no need to know the `_prayer` label.
+
+That convenience has real DNS tradeoffs.
+
+RFC 7208 SPF parsers look for a TXT record that starts with `v=spf1 `. A `v=prayer1` value does not match that prefix, so SPF evaluation ignores it. DMARC lives at `_dmarc.<domain>`, and DKIM lives at `<selector>._domainkey.<domain>`. Those names are independent of the apex, so a prayer TXT at the apex does not break SPF, DKIM, or DMARC.
+
+Every apex `TXT` lookup still returns **all** apex TXT records together: SPF, domain-verification records, and `v=prayer1`. When the zone is signed, the response also carries DNSSEC RRSIGs for that RRset. The prayer record is therefore paid for on every SPF or verification lookup, not only on a dedicated prayer query.
+
+### DNS packet sizes: 1,232 bytes and 512 bytes
+
+Modern DNS UDP responses commonly use EDNS0. DNS Flag Day 2020 set **1,232 bytes** as the safe EDNS0 UDP payload size that avoids fragmentation on typical Internet paths. A typical domain with SPF, a verification TXT, `v=prayer1`, and DNSSEC usually sits comfortably under 1,232 bytes.
+
+Classic DNS without EDNS0 is different. RFC 1035 limits a UDP DNS message to **512 bytes**. The same apex RRset that fits under 1,232 bytes can cross 512 bytes once SPF, verification, `v=prayer1`, and RRSIGs are counted together. Resolvers that still receive a truncated 512-byte answer must retry over TCP.
+
+`_prayer.<domain>` avoids that apex pile-up: the prayer response is just the prayer TXT RR, plus DNSSEC material when the zone is signed.
+
+### `--pre-edns0`
+
+`--pre-edns0` budgets `generate` against the classic 512-byte UDP limit. The estimated response size is:
+
+```
+12 B DNS header
++ Question section: wire_len(owner) + 4 B
++ compressed Answer TXT RR: 12 B + 1 B per character-string length prefix
++ TXT payload bytes
+```
+
+`wire_len(owner)` is the uncompressed DNS wire length of `_prayer.<domain>` or, with `--apex`, of `<domain>`. The answer owner name is counted as a 2-byte compression pointer, plus type, class, TTL, and RDLENGTH (10 B), for 12 B of RR overhead.
+
+The single-string TXT budget is the bytes left under 512 after the header, question, 12 B RR overhead, and one character-string length prefix. That budget is never larger than the 255-byte TXT character-string maximum.
+
+When `--apex` is combined with `--pre-edns0`, the estimator also reserves **180 B** of headroom for typical existing apex TXT records, such as SPF plus a verification TXT. The prayer TXT itself still stays at most 255 bytes, so a typical apex TXT RRset can remain under 512 bytes on UDP without EDNS0.
+
+With `--fit` (the default), the prayer is shortened to the `--pre-edns0` TXT budget. The `v=prayer1` prefix, `+JMJ+`, and `Amen.` suffix stay in place when those affixes are active. With `--no-fit`, a record whose estimated response exceeds 512 bytes fails with the TXT byte count and the `--pre-edns0` budget. Random selection uses the same rule: `--fit` shortens the chosen prayer, and `--no-fit` validates the chosen prayer against the budget.
+
+The runtime summary reports the TXT byte length, the estimated wire size, and the remaining margin to 512 B.
+
+```
+prayer1 generate --domain example.com --pre-edns0
+prayer1 generate --domain example.com --apex --pre-edns0
+```
+
 ## Prayer sources
 
-If `generate` is given no `--text`, `--stdin`, `--prayer`, `--random`, or `--wikisource`, it chooses a prayer at random from the bundled library or `--source`. `--seed` makes that choice reproducible.
+If `generate` is given no `--text`, `--stdin`, `--prayer`, `--random`, or `--wikisource`, it chooses prayers at random from the bundled library or `--source`. `--seed` makes that choice reproducible.
+
+When random selection is active and `--domains` lists several names, **each domain receives its own prayer**. If there are at least as many available prayers as domains, the prayers are sampled without replacement, so every domain gets a distinct prayer. If more domains than prayers are requested, a shuffled library is cycled. An explicit `--prayer`, `--text`, `--stdin`, or `--wikisource` is reused for every listed domain.
 
 Prayer text can also come from:
 
@@ -94,6 +146,24 @@ Python 3.10+ and `dnspython>=2.6` are required.
 
 `-h` prints concise help. `--help` prints full documentation for every switch, default, and example.
 
+Boolean switches use `--foo` / `--no-foo` pairs. Later flags override earlier ones, which is useful for shell aliases and scripts. `--help` marks `(default)` on the active side of each pair.
+
+| Pair | Default | Meaning |
+| --- | --- | --- |
+| `--fit` / `--no-fit` | `--fit` | Shorten the TXT value to one 255-byte string |
+| `--apex` / `--no-apex` | `--no-apex` | Publish or query `_prayer.<domain>` |
+| `--pre-edns0` / `--no-pre-edns0` | `--no-pre-edns0` | Leave the ordinary 255-byte `--fit` budget in place |
+| `--stdout` / `--no-stdout` | `--no-stdout` | Write a BIND file instead of raw stdout |
+| `--prefix` / `--no-prefix` | `--prefix +JMJ+` | Add the default prefix after `v=prayer1` |
+| `--suffix` / `--no-suffix` | `--suffix Amen.` | Append the default suffix |
+| `--ascii-fold` / `--no-ascii-fold` | `--no-ascii-fold` | Reject non-ASCII prayer text |
+| `--cf-comments` / `--no-cf-comments` | `--no-cf-comments` | Write plain records without Cloudflare comments |
+| `--stdin` / `--no-stdin` | `--no-stdin` | Do not read prayer text from standard input |
+| `--random` / `--no-random` | random when no other source is given | Choose a bundled prayer at random |
+| `--json` / `--no-json` | `--no-json` | Print `list` and `read` results as text |
+
+`--no-prefix --prefix INRI` applies `INRI`. `--prefix INRI --no-prefix` disables the prefix. The same last-flag-wins rule applies to `--suffix` / `--no-suffix`. `--no-random` requires an explicit `--text`, `--stdin`, `--prayer`, or `--wikisource`.
+
 List the bundled prayers:
 
 ```
@@ -125,11 +195,13 @@ printf 'Ave Maria, gratia plena.\n' | prayer1 generate --domain example.com --st
 prayer1 generate --domain example.com --prayer ave --format csv
 prayer1 generate --domain example.com --prayer ave --format json
 prayer1 generate --domains example.com example.net --prayer gloria
+prayer1 generate --domains example.com example.net --random --seed 1
 prayer1 generate --domains example.com,example.net --prayer gloria --outdir zones
+prayer1 generate --domain example.com --pre-edns0
 prayer1 generate --domain example.com --prayer michael --stdout
 ```
 
-`--domains` accepts space-separated names, comma-separated names, or both. Each domain gets its own file, named `<domain>.prayer1.bind` for BIND output. `--outdir` and `--output-dir` write those files into a directory. `--output` / `-o` writes one combined file. `--stdout` or `--output -` writes raw records to stdout; the runtime summary then goes to stderr so pipes stay clean.
+`--domains` accepts space-separated names, comma-separated names, or both. Each domain gets its own file, named `<domain>.prayer1.bind` for BIND output. With random selection, each of those files contains that domain's own prayer, and the stdout summary lists the prayer, fit result, and file for each domain. `--outdir` and `--output-dir` write those files into a directory. `--output` / `-o` writes one combined file. `--stdout` or `--output -` writes raw records to stdout; the runtime summary then goes to stderr so pipes stay clean.
 
 `--output` and `--outdir` cannot be combined. `--outdir` writes one file per domain, because Cloudflare imports records into one zone at a time.
 
