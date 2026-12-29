@@ -6,6 +6,7 @@ Declare the MIT license with PEP 639 metadata so packaging builds stay free of t
 
 - Set `project.license` to the SPDX expression `MIT` and list `LICENSE` in `project.license-files`.
 - Require `setuptools>=77.0.0` in `[build-system]`.
+- Rewrite `README.md` in the present tense around current `v=prayer1` behaviour, DNS considerations, usage, installation, and development.
 
 ## [0.6.0] - 2026-12-29
 
