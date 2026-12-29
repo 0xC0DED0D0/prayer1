@@ -89,3 +89,18 @@ def test_overflow_warning_includes_counts_and_fit_hint():
 def test_prefix_too_long_is_rejected():
 	with pytest.raises(PrayerError, match="prefix leaves no room"):
 		prayer_text_budget("x" * 250)
+
+
+def test_budget_accounts_for_suffix():
+	assert prayer_text_budget(suffix="Amen.") == 255 - len("v=prayer1 ") - len("Amen.") - 1
+	assert prayer_text_budget("+JMJ+", "Amen.") == (
+		255 - len("v=prayer1 ") - len("+JMJ+") - 1 - len("Amen.") - 1
+	)
+
+
+def test_fit_preserves_suffix_amen():
+	text = ("Long prayer text. " * 30) + "Amen."
+	short = shorten_prayer_text(text, prefix="+JMJ+", suffix="Amen.")
+	assert short.endswith("Amen.")
+	assert short.count("Amen.") == 1
+	assert fits_single_txt_string(short, "+JMJ+")

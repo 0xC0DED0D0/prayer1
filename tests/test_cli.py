@@ -22,6 +22,7 @@ def test_generate_prayer_bind(capsys):
 			"michael",
 			"--prefix",
 			"+JMJ+",
+			"--stdout",
 		]
 	)
 	assert code == 0
@@ -33,19 +34,46 @@ def test_generate_prayer_bind(capsys):
 
 
 def test_generate_text_and_stdin(monkeypatch, capsys):
-	assert main(["generate", "--domain", "example.com", "--text", "Kyrie,\n eleison."]) == 0
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.com",
+				"--text",
+				"Kyrie,\n eleison.",
+				"--no-prefix",
+				"--no-suffix",
+				"--stdout",
+			]
+		)
+		== 0
+	)
 	parsed = parse_bind_txt(capsys.readouterr().out)
 	assert parsed[0][2] == "v=prayer1 Kyrie, eleison."
 
 	monkeypatch.setattr("sys.stdin", StringIO("Ave Maria,\ngratia plena."))
-	assert main(["generate", "--domain", "example.net", "--stdin"]) == 0
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.net",
+				"--stdin",
+				"--no-prefix",
+				"--no-suffix",
+				"--stdout",
+			]
+		)
+		== 0
+	)
 	parsed = parse_bind_txt(capsys.readouterr().out)
 	assert parsed[0][0] == "_prayer.example.net"
 	assert parsed[0][2] == "v=prayer1 Ave Maria, gratia plena."
 
 
 def test_generate_random_seed_is_reproducible(capsys):
-	args = ["generate", "--domain", "example.com", "--random", "--seed", "7"]
+	args = ["generate", "--domain", "example.com", "--random", "--seed", "7", "--stdout"]
 	assert main(args) == 0
 	first = capsys.readouterr().out
 	assert main(args) == 0
@@ -53,11 +81,12 @@ def test_generate_random_seed_is_reproducible(capsys):
 	assert first == second
 	parsed = parse_bind_txt(first)
 	texts = {item.text for item in bundled_prayers()}
-	assert parsed[0][2][len("v=prayer1 ") :] in texts
+	body = parsed[0][2][len("v=prayer1 +JMJ+ ") :]
+	assert body in texts or body.removesuffix(" Amen.") in texts or f"{body}." in texts
 
 
 def test_generate_apex(capsys):
-	code = main(["generate", "--domain", "example.com", "--prayer", "kyrie", "--apex"])
+	code = main(["generate", "--domain", "example.com", "--prayer", "kyrie", "--apex", "--stdout"])
 	assert code == 0
 	captured = capsys.readouterr()
 	assert "zone apex" in captured.err
@@ -75,6 +104,9 @@ def test_generate_ascii_fold(capsys):
 			"--text",
 			"Kyrie eléison",
 			"--ascii-fold",
+			"--no-prefix",
+			"--no-suffix",
+			"--stdout",
 		]
 	)
 	assert code == 0
@@ -83,7 +115,7 @@ def test_generate_ascii_fold(capsys):
 
 
 def test_generate_rejects_non_ascii_without_fold(capsys):
-	code = main(["generate", "--domain", "example.com", "--text", "Kyrie eléison"])
+	code = main(["generate", "--domain", "example.com", "--text", "Kyrie eléison", "--stdout"])
 	assert code == 2
 	assert "printable ASCII" in capsys.readouterr().err
 
@@ -112,6 +144,9 @@ def test_generate_custom_source(tmp_path, capsys):
 			"peace",
 			"--source",
 			str(path),
+			"--no-prefix",
+			"--no-suffix",
+			"--stdout",
 		]
 	)
 	assert code == 0
@@ -157,6 +192,9 @@ def test_generate_https_source(monkeypatch, capsys):
 			"https-peace",
 			"--source",
 			"https://example.com/prayers.json",
+			"--no-prefix",
+			"--no-suffix",
+			"--stdout",
 		]
 	)
 	assert code == 0
@@ -181,13 +219,16 @@ def test_generate_cf_comments_ttl_and_outdir(tmp_path, capsys):
 		]
 	)
 	assert code == 0
-	text = (outdir / "example.com.bind").read_text(encoding="utf-8")
+	text = (outdir / "example.com.prayer1.bind").read_text(encoding="utf-8")
 	assert " 1 IN TXT " in text
 	assert "osignerad bönetext under _prayer" in text
 	assert text.rstrip().endswith("cf_tags=")
 	parsed = parse_bind_txt(text)
 	assert parsed[0][1] == 1
-	assert (outdir / "example.net.bind").exists()
+	assert (outdir / "example.net.prayer1.bind").exists()
+	summary = capsys.readouterr().out
+	assert "example.com.prayer1.bind" in summary
+	assert "example.net.prayer1.bind" in summary
 
 
 def test_generate_cf_comments_english_and_explicit_ttl(capsys):
@@ -205,6 +246,7 @@ def test_generate_cf_comments_english_and_explicit_ttl(capsys):
 			"300",
 			"--format",
 			"json",
+			"--stdout",
 		]
 	)
 	assert code == 0
@@ -331,7 +373,7 @@ def test_read_ignores_empty_prayer_text(monkeypatch, capsys):
 
 def test_generate_warns_when_txt_exceeds_255_bytes(capsys):
 	text = "Long prayer text. " * 30
-	code = main(["generate", "--domain", "example.com", "--text", text])
+	code = main(["generate", "--domain", "example.com", "--text", text, "--no-fit", "--stdout"])
 	assert code == 0
 	captured = capsys.readouterr()
 	assert "/ 255 bytes" in captured.err
@@ -348,15 +390,15 @@ def test_generate_warns_when_txt_exceeds_255_bytes(capsys):
 
 def test_generate_fit_emits_single_unsplit_string(capsys):
 	text = "Long prayer text. " * 30
-	code = main(["generate", "--domain", "example.com", "--text", text, "--fit"])
+	code = main(["generate", "--domain", "example.com", "--text", text, "--fit", "--stdout"])
 	assert code == 0
 	captured = capsys.readouterr()
-	assert "--fit shortened" in captured.err
+	assert "shortened" in captured.err
 	parsed = parse_bind_txt(captured.out)
 	assert len(parsed[0][2].encode("ascii")) <= 255
 	assert parsed[0][2].count('"') == 0
 	assert parsed[0][2].startswith("v=prayer1 ")
-	assert parsed[0][2].endswith(".")
+	assert parsed[0][2].endswith("Amen.")
 
 
 def test_generate_fit_counts_prefix_in_255_byte_limit(capsys):
@@ -371,11 +413,13 @@ def test_generate_fit_counts_prefix_in_255_byte_limit(capsys):
 			"--prefix",
 			"+JMJ+",
 			"--fit",
+			"--stdout",
 		]
 	)
 	assert code == 0
 	parsed = parse_bind_txt(capsys.readouterr().out)
 	assert parsed[0][2].startswith("v=prayer1 +JMJ+ ")
+	assert parsed[0][2].endswith("Amen.")
 	assert len(parsed[0][2].encode("ascii")) <= 255
 
 
@@ -385,7 +429,18 @@ def test_generate_wikisource(monkeypatch, capsys):
 		return "Angele Dei, qui custos es mei, me, tibi commissum pietate superna."
 
 	monkeypatch.setattr("prayer1.cli.fetch_wikisource_text", fake_fetch)
-	code = main(["generate", "--domain", "example.com", "--wikisource", "Angele Dei"])
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--wikisource",
+			"Angele Dei",
+			"--no-prefix",
+			"--no-suffix",
+			"--stdout",
+		]
+	)
 	assert code == 0
 	parsed = parse_bind_txt(capsys.readouterr().out)
 	assert parsed[0][2] == (
@@ -411,12 +466,14 @@ def test_generate_wikisource_http_is_mocked(monkeypatch, capsys):
 			"--wikisource",
 			"Angele Dei",
 			"--fit",
+			"--stdout",
 		]
 	)
 	assert code == 0
 	parsed = parse_bind_txt(capsys.readouterr().out)
-	assert parsed[0][2].startswith("v=prayer1 Angele Dei")
+	assert parsed[0][2].startswith("v=prayer1 +JMJ+ Angele Dei")
 	assert len(parsed[0][2].encode("ascii")) <= 255
+	assert parsed[0][2].endswith("Amen.")
 
 
 def test_generate_wikisource_rejects_source_combination(capsys):
@@ -435,9 +492,179 @@ def test_generate_wikisource_rejects_source_combination(capsys):
 	assert "either --wikisource or --source" in capsys.readouterr().err
 
 
-def test_version_is_0_4_0(capsys):
+def test_version_is_0_5_0(capsys):
 	try:
 		main(["--version"])
 	except SystemExit as exc:
 		assert exc.code == 0
-	assert "0.4.0" in capsys.readouterr().out
+	assert "0.5.0" in capsys.readouterr().out
+
+
+def test_default_generate_writes_bind_file_and_stdout_summary(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	code = main(["generate", "--domain", "example.com", "--seed", "1"])
+	assert code == 0
+	captured = capsys.readouterr()
+	path = tmp_path / "example.com.prayer1.bind"
+	assert path.is_file()
+	parsed = parse_bind_txt(path.read_text(encoding="utf-8"))
+	assert parsed[0][0] == "_prayer.example.com"
+	value = parsed[0][2]
+	assert value.startswith("v=prayer1 +JMJ+ ")
+	assert value.lower().endswith("amen.") or value.lower().endswith("amen")
+	assert value.lower().count("amen") == 1 or value.lower().endswith("amen.")
+	assert "Amen. Amen." not in value
+	assert len(value.encode("ascii")) <= 255
+	assert "chosen at random" in captured.out
+	assert "+JMJ+" in captured.out
+	assert "Amen." in captured.out
+	assert "Fit: on" in captured.out
+	assert "_prayer.example.com" in captured.out
+	assert "example.com.prayer1.bind" in captured.out
+	assert "IN TXT" not in captured.out
+
+
+def test_default_does_not_duplicate_prefix_or_amen(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--text",
+			"+JMJ+ Kyrie, eleison. Amen",
+		]
+	)
+	assert code == 0
+	parsed = parse_bind_txt((tmp_path / "example.com.prayer1.bind").read_text(encoding="utf-8"))
+	assert parsed[0][2] == "v=prayer1 +JMJ+ Kyrie, eleison. Amen"
+	assert parsed[0][2].count("+JMJ+") == 1
+	assert "already present" in capsys.readouterr().out
+
+
+def test_opt_out_flags(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.com",
+			"--text",
+			"Long prayer text. " * 30,
+			"--apex",
+			"--no-fit",
+			"--no-prefix",
+			"--no-suffix",
+		]
+	)
+	assert code == 0
+	parsed = parse_bind_txt((tmp_path / "example.com.prayer1.bind").read_text(encoding="utf-8"))
+	assert parsed[0][0] == "example.com"
+	assert parsed[0][2].startswith("v=prayer1 Long prayer")
+	assert "+JMJ+" not in parsed[0][2]
+	assert not parsed[0][2].endswith("Amen.")
+	assert len(parsed[0][2].encode("ascii")) > 255
+	out = capsys.readouterr().out
+	assert "Fit: off" in out
+	assert "Prefix: none" in out
+	assert "Suffix: none" in out
+
+	code = main(
+		[
+			"generate",
+			"--domain",
+			"example.net",
+			"--text",
+			"Kyrie, eleison.",
+			"--prefix",
+			"",
+			"--suffix",
+			"",
+		]
+	)
+	assert code == 0
+	parsed = parse_bind_txt((tmp_path / "example.net.prayer1.bind").read_text(encoding="utf-8"))
+	assert parsed[0][2] == "v=prayer1 Kyrie, eleison."
+
+
+def test_domains_write_one_file_per_domain(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	code = main(
+		[
+			"generate",
+			"--domains",
+			"example.com",
+			"example.net",
+			"--prayer",
+			"gloria",
+		]
+	)
+	assert code == 0
+	com = tmp_path / "example.com.prayer1.bind"
+	net = tmp_path / "example.net.prayer1.bind"
+	assert com.is_file()
+	assert net.is_file()
+	assert "_prayer.example.com." in com.read_text(encoding="utf-8")
+	assert "_prayer.example.net." in net.read_text(encoding="utf-8")
+	assert "example.net" not in com.read_text(encoding="utf-8")
+	out = capsys.readouterr().out
+	assert "example.com.prayer1.bind" in out
+	assert "example.net.prayer1.bind" in out
+	assert "_prayer.example.com" in out
+	assert "_prayer.example.net" in out
+
+
+def test_short_help_and_full_help(capsys):
+	assert main(["-h"]) == 0
+	short = capsys.readouterr().out
+	assert "usage: prayer1" in short
+	assert "--help" in short
+	assert "Use --help for full option documentation" in short
+	assert main(["--help"]) == 0
+	full = capsys.readouterr().out
+	assert len(full) > len(short)
+	assert main(["generate", "-h"]) == 0
+	generate_short = capsys.readouterr().out
+	assert "usage: prayer1 generate" in generate_short
+	assert "--help" in generate_short
+	assert main(["generate", "--help"]) == 0
+	generate_full = capsys.readouterr().out
+	assert len(generate_full) > len(generate_short)
+	for flag in (
+		"--domain",
+		"--domains",
+		"--text",
+		"--stdin",
+		"--prayer",
+		"--random",
+		"--wikisource",
+		"--seed",
+		"--prefix",
+		"--no-prefix",
+		"--suffix",
+		"--no-suffix",
+		"--source",
+		"--apex",
+		"--ascii-fold",
+		"--fit",
+		"--no-fit",
+		"--format",
+		"--cf-comments",
+		"--comment-lang",
+		"--ttl",
+		"--outdir",
+		"--output-dir",
+		"--output",
+		"-o",
+		"--stdout",
+		"--version",
+		"-h",
+		"--help",
+		"--json",
+	):
+		assert flag in full or flag in generate_full
+	assert "+JMJ+" in generate_full
+	assert "Amen." in generate_full
+	assert "_prayer.<domain>" in generate_full
+	assert "<domain>.prayer1.bind" in generate_full
+	assert "random" in generate_full.lower()

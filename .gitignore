@@ -15,3 +15,6 @@ htmlcov/
 # Generated zone output
 out/
 *.zone
+*.prayer1.bind
+*.prayer1.csv
+*.prayer1.json

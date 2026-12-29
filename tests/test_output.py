@@ -88,8 +88,8 @@ def test_per_domain_files(tmp_path):
 	]
 	written = write_per_domain(records, "bind", False, tmp_path)
 	names = sorted(path.name for path in written)
-	assert names == ["example.com.bind", "example.net.bind"]
-	head_text = (tmp_path / "example.com.bind").read_text(encoding="utf-8")
+	assert names == ["example.com.prayer1.bind", "example.net.prayer1.bind"]
+	head_text = (tmp_path / "example.com.prayer1.bind").read_text(encoding="utf-8")
 	assert "_prayer.example.com." in head_text
 	assert "example.net" not in head_text
 

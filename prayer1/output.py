@@ -127,6 +127,14 @@ def file_extension(fmt: str) -> str:
 	return {"bind": "bind", "csv": "csv", "json": "json"}[fmt]
 
 
+def default_filename(domain: str | None, fmt: str) -> str:
+	"""Predictable per-domain filename, for example example.com.prayer1.bind."""
+	ext = file_extension(fmt)
+	if not domain:
+		return f"prayer1.{ext}"
+	return f"{normalize_domain(domain)}.prayer1.{ext}"
+
+
 def write_output_file(path: str | Path, text: str) -> None:
 	Path(path).write_text(text, encoding="utf-8")
 
@@ -144,7 +152,7 @@ def write_per_domain(
 		grouped.setdefault(normalize_domain(record.domain), []).append(record)
 	written: list[Path] = []
 	for domain, domain_records in grouped.items():
-		path = directory / f"{domain}.{file_extension(fmt)}"
+		path = directory / default_filename(domain, fmt)
 		path.write_text(render(domain_records, fmt, cf_comments), encoding="utf-8")
 		written.append(path)
 	return written
