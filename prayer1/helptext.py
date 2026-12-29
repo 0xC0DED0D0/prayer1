@@ -32,10 +32,11 @@ usage: prayer1 generate [-h] [--domain DOMAIN] [--domains DOMAIN [DOMAIN ...]]
                         [--text TEXT | --stdin | --prayer PRAYER | --random |
                         --wikisource TITLE] [--seed SEED] [--prefix PREFIX]
                         [--no-prefix] [--suffix SUFFIX] [--no-suffix]
-                        [--source SOURCE] [--apex] [--ascii-fold] [--fit]
-                        [--no-fit] [--format {{bind,csv,json}}] [--cf-comments]
-                        [--comment-lang {{en,sv}}] [--ttl TTL] [--outdir OUTDIR]
-                        [--output-dir OUTDIR] [--output OUTPUT] [--stdout]
+                        [--source SOURCE] [--apex] [--pre-edns0] [--ascii-fold]
+                        [--fit] [--no-fit] [--format {{bind,csv,json}}]
+                        [--cf-comments] [--comment-lang {{en,sv}}] [--ttl TTL]
+                        [--outdir OUTDIR] [--output-dir OUTDIR]
+                        [--output OUTPUT] [--stdout]
 
 options:
   -h                    show this concise help message and exit
@@ -49,7 +50,8 @@ options:
   --stdin               read prayer text from standard input
   --prayer PRAYER       id of a prayer from the bundled library or --source
   --random              choose a random prayer from the bundled library or
-                        --source (default when no prayer source is given)
+                        --source (default when no prayer source is given);
+                        with several --domains, each domain gets its own prayer
   --wikisource TITLE    fetch a Latin Wikisource page title, for example
                         'Angele Dei'
   --seed SEED           seed for random selection, so tests can reproduce the
@@ -61,6 +63,8 @@ options:
   --source SOURCE       additional or override prayers from a local JSON file
                         or HTTPS URL
   --apex                publish at the zone apex instead of _prayer.<domain>
+  --pre-edns0           budget the TXT record against the 512-byte DNS UDP
+                        limit (RFC 1035)
   --ascii-fold          transliterate accents and ligatures to ASCII
   --fit                 shorten the prayer so the TXT value fits in one
                         255-byte string (default: on)
@@ -149,8 +153,10 @@ global options:
 defaults for generate:
   Not apex. Records are published at _prayer.<domain> unless --apex is set.
   Random prayer. If --text, --stdin, --prayer, --random, and --wikisource are
-  all omitted, one prayer is chosen at random from the bundled library or
-  --source. --seed makes that choice reproducible.
+  all omitted, prayers are chosen at random from the bundled library or
+  --source. One domain gets one prayer. Several --domains values each get
+  their own prayer, sampled without replacement when the library is large
+  enough. --seed makes that choice reproducible.
   BIND file output. Format defaults to bind. Each domain is written to
   <domain>.prayer1.bind in the current directory, or in --outdir /
   --output-dir. Several --domains values produce several files.
@@ -190,7 +196,8 @@ usage:
 defaults:
   Owner name is _prayer.<domain>, not the zone apex.
   Prayer is chosen at random from the bundled library or --source when no
-  --text, --stdin, --prayer, --random, or --wikisource is given.
+  --text, --stdin, --prayer, --random, or --wikisource is given. Several
+  --domains values each receive their own random prayer.
   Output format is BIND. Files are named <domain>.prayer1.bind.
   --fit is enabled.
   Prefix is {DEFAULT_PREFIX}. Suffix is {DEFAULT_SUFFIX}.
@@ -208,7 +215,12 @@ options:
       One or more domains. Space-separated names and comma-separated lists
       are both accepted, and may be combined with --domain. Duplicate names
       are rejected. Each domain produces its own output file unless --output
-      or --stdout asks for one combined stream.
+      or --stdout asks for one combined stream. With random selection,
+      including the default random prayer, each domain receives its own
+      prayer. Sample without replacement when there are at least as many
+      prayers as domains; otherwise cycle a shuffled library. --seed keeps
+      the per-domain assignment reproducible. An explicit --prayer, --text,
+      --stdin, or --wikisource is reused for every listed domain.
   --text TEXT
       Prayer text supplied on the command line. Mutually exclusive with
       --stdin, --prayer, --random, and --wikisource.
@@ -219,7 +231,8 @@ options:
       michael.
   --random
       Choose a random prayer from the bundled library or --source. This is
-      also the default when no other prayer source is given.
+      also the default when no other prayer source is given. With several
+      --domains values, each domain receives its own prayer.
   --wikisource TITLE
       Fetch a Latin Wikisource page title, for example 'Angele Dei'. Mutually
       exclusive with --text, --stdin, --prayer, --random, and --source.
@@ -246,7 +259,23 @@ options:
   --apex
       Publish at the zone apex <domain> instead of _prayer.<domain>. Prefer
       the default underscored name so apex TXT records such as SPF stay
-      uncluttered.
+      uncluttered. Combine with --pre-edns0 when the apex TXT RRset must
+      stay inside a 512-byte UDP response.
+  --pre-edns0
+      Budget the generated TXT record against the classic pre-EDNS0 512-byte
+      DNS UDP response limit (RFC 1035). The estimated wire size is:
+      12 B DNS header + Question (wire_len(owner) + 4 B) + compressed
+      Answer TXT RR (12 B + 1 B per character-string length prefix).
+      The single-string TXT budget is the bytes left under 512 after that
+      overhead, and is never larger than 255. With --apex, also reserve
+      180 B of headroom for typical existing apex TXT records such as SPF
+      plus a verification TXT. When --fit is on (the default), the prayer
+      is shortened to that TXT budget while keeping v=prayer1, +JMJ+, and
+      Amen. when those affixes are active. When --no-fit is set and the
+      estimated response exceeds 512 bytes, generate fails with the TXT
+      byte count and the --pre-edns0 budget. The runtime summary reports
+      the TXT byte length, estimated wire size, and remaining margin to
+      512 B.
   --ascii-fold
       Transliterate accents and ligatures to ASCII before the printable-ASCII
       check.
@@ -295,7 +324,10 @@ runtime summary:
   On every normal generate run, stdout explains which prayer was selected
   and whether it was random, whether --fit shortened the text, the final TXT
   byte count, the prefix and suffix, the target DNS names, and every file
-  written. -h, --help, --version, and list/read do not print this summary.
+  written. With several --domains values, the summary lists each domain's
+  prayer, fit result, and output file. --pre-edns0 also reports the TXT
+  byte length, estimated UDP wire size, and remaining margin to 512 B.
+  -h, --help, --version, and list/read do not print this summary.
 
 examples:
   prayer1 generate --domain example.com
@@ -303,7 +335,9 @@ examples:
   prayer1 generate --domain example.com --random --seed 1
   prayer1 generate --domain example.com --text "Kyrie, eleison." --no-prefix --no-suffix
   prayer1 generate --domains example.com example.net --cf-comments --outdir zones
+  prayer1 generate --domains example.com example.net --random --seed 1
   prayer1 generate --domain example.com --stdout
+  prayer1 generate --domain example.com --apex --pre-edns0
   prayer1 generate --domain example.com --apex --no-fit
 """
 

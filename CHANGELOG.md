@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.0] - 2026-12-29
+
+Budget generate against the classic 512-byte DNS UDP limit, and give each domain its own random prayer.
+
+- Add `--pre-edns0` to `generate`. The estimated UDP response is 12 B DNS header + Question (`wire_len(owner) + 4` B) + compressed Answer TXT RR (12 B + 1 B per character-string length prefix) + TXT payload. The single-string TXT budget is the remainder under 512 B, capped at 255 B.
+- With `--apex --pre-edns0`, reserve 180 B of headroom for typical existing apex TXT records such as SPF plus a verification TXT, so a typical apex RRset can stay under 512 B without EDNS0.
+- When `--fit` is on, shorten the prayer to the `--pre-edns0` TXT budget while keeping `v=prayer1`, `+JMJ+`, and `Amen.` where those affixes are active. When `--no-fit` is set and the estimated response exceeds 512 B, fail with the TXT byte count and the budget.
+- Report the TXT byte length, estimated wire size, and remaining margin to 512 B in the stdout runtime summary. Document the formula in `--help` and `README.md`.
+- When random selection is used with several `--domains` values, give each domain its own prayer. Sample without replacement when the library is large enough; otherwise cycle a shuffled library. `--seed` keeps the assignment reproducible. An explicit `--prayer`, `--text`, `--stdin`, or `--wikisource` is still reused for every listed domain.
+- Expand `README.md` with `_prayer.<domain>` versus `--apex`, SPF/DKIM/DMARC behaviour, the 1,232-byte EDNS0 and 512-byte pre-EDNS0 UDP limits, and the per-domain random `--domains` behaviour.
+
 ## [0.5.0] - 2026-12-29
 
 Make generate safer and quieter to run by default, and split concise `-h` from full `--help`.

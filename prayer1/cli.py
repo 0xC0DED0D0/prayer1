@@ -16,6 +16,12 @@ from prayer1.affix import (
 	apply_suffix,
 	text_starts_with_prefix,
 )
+from prayer1.budget import (
+	PRE_EDNS0_UDP_LIMIT,
+	PreEdns0Budget,
+	pre_edns0_budget,
+	pre_edns0_overflow_error,
+)
 from prayer1.codec import (
 	MAX_TXT_STRING,
 	ascii_fold,
@@ -31,6 +37,7 @@ from prayer1.output import (
 	CLOUDFLARE_TTL,
 	DEFAULT_TTL,
 	FORMATS,
+	Record,
 	make_records,
 	render,
 	write_output_file,
@@ -56,6 +63,22 @@ class FitResult:
 	text: str
 	shortened: bool
 	byte_length: int
+	txt_budget: int = MAX_TXT_STRING
+
+
+@dataclass(frozen=True)
+class DomainPlan:
+	domain: str
+	owner: str
+	choice: PrayerChoice
+	prefix_already_present: bool
+	suffix_added: bool
+	suffix_already_present: bool
+	fit_result: FitResult
+	value: str
+	budget: PreEdns0Budget | None
+	wire_size: int | None
+	wire_margin: int | None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -135,6 +158,11 @@ def build_parser() -> argparse.ArgumentParser:
 		"--apex",
 		action="store_true",
 		help="publish at the zone apex instead of _prayer.<domain>",
+	)
+	generate.add_argument(
+		"--pre-edns0",
+		action="store_true",
+		help="budget the TXT record against the classic 512-byte DNS UDP limit",
 	)
 	generate.add_argument(
 		"--ascii-fold",
@@ -274,8 +302,11 @@ def resolve_prayer_choice(args: argparse.Namespace) -> PrayerChoice:
 			prayer_id=chosen.id,
 			title=chosen.title,
 		)
-	rng = random.Random(args.seed) if args.seed is not None else random.Random()
-	chosen: Prayer = rng.choice(prayers)
+	chosen = _choose_random_prayers(prayers, 1, args.seed)[0]
+	return _choice_from_prayer(chosen)
+
+
+def _choice_from_prayer(chosen: Prayer) -> PrayerChoice:
 	return PrayerChoice(
 		text=chosen.text,
 		source="random",
@@ -283,6 +314,47 @@ def resolve_prayer_choice(args: argparse.Namespace) -> PrayerChoice:
 		prayer_id=chosen.id,
 		title=chosen.title,
 	)
+
+
+def _choose_random_prayers(prayers: list[Prayer], count: int, seed: int | None) -> list[Prayer]:
+	"""Pick prayers for one or more domains.
+
+	A single domain uses Random.choice so existing --seed results stay stable.
+	Several domains are sampled without replacement when enough prayers exist,
+	otherwise a shuffled library is cycled.
+	"""
+	if count < 1:
+		raise PrayerError("random prayer selection requires at least one domain")
+	if not prayers:
+		raise PrayerError("prayer library is empty")
+	rng = random.Random(seed) if seed is not None else random.Random()
+	if count == 1:
+		return [rng.choice(prayers)]
+	if count <= len(prayers):
+		return rng.sample(prayers, count)
+	shuffled = list(prayers)
+	rng.shuffle(shuffled)
+	return [shuffled[index % len(shuffled)] for index in range(count)]
+
+
+def resolve_prayer_choices(args: argparse.Namespace, domains: list[str]) -> list[PrayerChoice]:
+	"""Return one prayer choice per domain.
+
+	An explicit --text, --stdin, --prayer, or --wikisource is reused for every
+	domain. Random selection, including the default when no source is given,
+	assigns each domain its own prayer.
+	"""
+	random_requested = bool(args.random) or not _explicit_prayer_source(args)
+	if args.seed is not None and not random_requested:
+		raise PrayerError("--seed is only valid with random prayer selection")
+	if not random_requested or len(domains) == 1:
+		choice = resolve_prayer_choice(args)
+		return [choice] * len(domains)
+	if args.wikisource and args.source:
+		raise PrayerError("choose either --wikisource or --source, not both")
+	prayers = load_prayers(args.source)
+	chosen = _choose_random_prayers(prayers, len(domains), args.seed)
+	return [_choice_from_prayer(item) for item in chosen]
 
 
 def resolve_prefix(args: argparse.Namespace) -> str | None:
@@ -314,6 +386,7 @@ def _fit_or_warn(
 	suffix: str | None,
 	ascii_fold_enabled: bool,
 	fit: bool,
+	max_txt_bytes: int = MAX_TXT_STRING,
 ) -> FitResult:
 	measured = ascii_fold(text) if ascii_fold_enabled else text
 	prepared_prefix = None
@@ -329,15 +402,21 @@ def _fit_or_warn(
 		if prepared_suffix is not None:
 			prepared_suffix.encode("ascii")
 	except UnicodeEncodeError:
-		return FitResult(text=text, shortened=False, byte_length=0)
+		return FitResult(text=text, shortened=False, byte_length=0, txt_budget=max_txt_bytes)
 	if fit:
-		short = shorten_prayer_text(measured, prefix=prepared_prefix, suffix=prepared_suffix)
-		shortened = not fits_single_txt_string(measured, prepared_prefix)
+		short = shorten_prayer_text(
+			measured,
+			prefix=prepared_prefix,
+			suffix=prepared_suffix,
+			max_txt_bytes=max_txt_bytes,
+		)
+		shortened = not fits_single_txt_string(measured, prepared_prefix, max_txt_bytes)
 		fitted = build_prayer_record(short, prefix=prepared_prefix, ascii_fold=False)
 		return FitResult(
 			text=short,
 			shortened=shortened,
 			byte_length=len(fitted.encode("ascii")),
+			txt_budget=max_txt_bytes,
 		)
 	if not fits_single_txt_string(measured, prepared_prefix):
 		print(overflow_warning(measured, prefix=prepared_prefix), file=sys.stderr)
@@ -346,6 +425,7 @@ def _fit_or_warn(
 		text=text,
 		shortened=False,
 		byte_length=len(value.encode("ascii")),
+		txt_budget=max_txt_bytes,
 	)
 
 
@@ -375,98 +455,152 @@ def _print_help(topic: str, *, full: bool) -> int:
 	return 0
 
 
+def _prayer_label(choice: PrayerChoice) -> str:
+	if choice.prayer_id:
+		title = f" ({choice.title})" if choice.title else ""
+		return f"{choice.prayer_id}{title}"
+	return f"supplied with {choice.source}"
+
+
+def _fit_summary_line(fit_enabled: bool, fit_result: FitResult) -> str:
+	budget = fit_result.txt_budget
+	if fit_enabled:
+		if fit_result.shortened:
+			return f"Fit: on; shortened the TXT value to {fit_result.byte_length} / {budget} bytes."
+		return f"Fit: on; TXT value is {fit_result.byte_length} / {budget} bytes (no shortening needed)."
+	return f"Fit: off; TXT value is {fit_result.byte_length} bytes" + (
+		f" and exceeds {MAX_TXT_STRING} bytes." if fit_result.byte_length > MAX_TXT_STRING else "."
+	)
+
+
+def _pre_edns0_summary_line(plan: DomainPlan) -> str:
+	assert plan.budget is not None
+	assert plan.wire_size is not None
+	assert plan.wire_margin is not None
+	headroom = f"; {plan.budget.headroom} B apex headroom reserved" if plan.budget.headroom else ""
+	return (
+		f"Pre-EDNS0: on; {plan.owner}: TXT {plan.fit_result.byte_length} bytes, "
+		f"estimated UDP wire size {plan.wire_size} / {PRE_EDNS0_UDP_LIMIT} bytes, "
+		f"{plan.wire_margin} bytes remaining{headroom}."
+	)
+
+
 def _generate_summary(
 	*,
-	choice: PrayerChoice,
+	plans: list[DomainPlan],
 	prefix: str | None,
-	prefix_already_present: bool,
 	suffix: str | None,
-	suffix_added: bool,
-	suffix_already_present: bool,
 	fit_enabled: bool,
-	fit_result: FitResult,
-	domains: list[str],
+	pre_edns0: bool,
 	apex: bool,
 	written: list[str],
 	raw_stdout: bool,
 	fmt: str,
 ) -> str:
 	lines = ["Generated prayer TXT record(s)."]
-	if choice.random:
-		label = choice.prayer_id or "a bundled prayer"
-		title = f" ({choice.title})" if choice.title else ""
-		lines.append(f"Prayer: {label}{title}, chosen at random.")
-	elif choice.prayer_id:
-		title = f" ({choice.title})" if choice.title else ""
-		lines.append(f"Prayer: {choice.prayer_id}{title}, selected with --prayer.")
+	per_domain_random = len(plans) > 1 and all(plan.choice.random for plan in plans)
+	shared = plans[0]
+	if per_domain_random:
+		lines.append(
+			"Random prayers: each domain received its own prayer, sampled without "
+			"replacement when the library is large enough."
+		)
+	elif shared.choice.random:
+		lines.append(f"Prayer: {_prayer_label(shared.choice)}, chosen at random.")
+	elif shared.choice.prayer_id:
+		lines.append(f"Prayer: {_prayer_label(shared.choice)}, selected with --prayer.")
 	else:
-		lines.append(f"Prayer: supplied with {choice.source}.")
+		lines.append(f"Prayer: supplied with {shared.choice.source}.")
 	if prefix:
-		if prefix_already_present:
+		if all(plan.prefix_already_present for plan in plans):
 			lines.append(f"Prefix: {prefix} (already present in the prayer; not added again).")
+		elif any(plan.prefix_already_present for plan in plans):
+			lines.append(f"Prefix: {prefix} (omitted where the prayer already started with it).")
 		else:
 			lines.append(f"Prefix: {prefix}.")
 	else:
 		lines.append("Prefix: none.")
 	if suffix:
-		if suffix_already_present:
+		if all(plan.suffix_already_present for plan in plans):
 			lines.append(f"Suffix: {suffix} (already present in the prayer; not added again).")
-		elif suffix_added:
+		elif all(plan.suffix_added for plan in plans):
 			lines.append(f"Suffix: {suffix} (appended).")
+		elif any(plan.suffix_added or plan.suffix_already_present for plan in plans):
+			lines.append(f"Suffix: {suffix} (appended where the prayer did not already end with Amen).")
 		else:
 			lines.append(f"Suffix: {suffix}.")
 	else:
 		lines.append("Suffix: none.")
-	if fit_enabled:
-		if fit_result.shortened:
-			lines.append(
-				f"Fit: on; shortened the TXT value to {fit_result.byte_length} / {MAX_TXT_STRING} bytes."
-			)
-		else:
-			lines.append(
-				f"Fit: on; TXT value is {fit_result.byte_length} / {MAX_TXT_STRING} bytes "
-				"(no shortening needed)."
-			)
-	else:
+	show_per_domain = per_domain_random or len(plans) > 1
+	if not show_per_domain:
+		lines.append(_fit_summary_line(fit_enabled, shared.fit_result))
+	if pre_edns0:
 		lines.append(
-			f"Fit: off; TXT value is {fit_result.byte_length} bytes"
-			+ (f" and exceeds {MAX_TXT_STRING} bytes." if fit_result.byte_length > MAX_TXT_STRING else ".")
+			"Pre-EDNS0 budget: 12 B DNS header + Question (wire_len(owner) + 4 B) + "
+			"compressed Answer TXT RR (12 B + 1 B per character-string)"
+			+ (
+				"; --apex also reserves 180 B for typical existing apex TXT records (SPF + a verification TXT)."
+				if apex
+				else "."
+			)
 		)
-	owners = [record_name(domain, apex=apex) for domain in domains]
+		if not show_per_domain:
+			lines.append(_pre_edns0_summary_line(shared))
+	owners = [plan.owner for plan in plans]
 	if apex:
 		lines.append("Target: zone apex " + ", ".join(owners) + ".")
 	elif len(owners) == 1:
 		lines.append(f"Target: {owners[0]}.")
 	else:
 		lines.append("Targets: " + ", ".join(owners) + ".")
+	if show_per_domain:
+		lines.append("Per domain:")
+		per_domain_files = len(written) == len(plans)
+		for index, plan in enumerate(plans):
+			detail = (
+				f"  {plan.domain}: {_prayer_label(plan.choice)}; "
+				f"{_fit_summary_line(fit_enabled, plan.fit_result)}"
+			)
+			if pre_edns0:
+				detail += " " + _pre_edns0_summary_line(plan)
+			if per_domain_files:
+				detail += f" Wrote {written[index]}."
+			elif raw_stdout:
+				detail += f" Output: raw {fmt}."
+			elif written:
+				detail += f" Wrote {written[0]}."
+			lines.append(detail)
 	if raw_stdout:
 		lines.append(f"Output: raw {fmt} written to stdout.")
 	elif len(written) == 1:
 		lines.append(f"Wrote: {written[0]}")
-	else:
+	elif written:
 		lines.append("Wrote:")
 		lines.extend(f"  {path}" for path in written)
 	return "\n".join(lines) + "\n"
 
 
-def cmd_generate(args: argparse.Namespace) -> int:
-	if args.output and args.outdir:
-		raise PrayerError("choose either --output or --outdir, not both")
-	if args.stdout and (args.output or args.outdir):
-		raise PrayerError("choose either --stdout or a file output option, not both")
-	domains = collect_domains(args)
-	choice = resolve_prayer_choice(args)
-	prefix = resolve_prefix(args)
-	suffix = resolve_suffix(args)
+def _plan_domain(
+	*,
+	domain: str,
+	choice: PrayerChoice,
+	prefix: str | None,
+	suffix: str | None,
+	args: argparse.Namespace,
+) -> DomainPlan:
+	owner = record_name(domain, apex=args.apex)
 	prefix_already_present = bool(prefix and text_starts_with_prefix(choice.text, prefix))
 	record_prefix = None if prefix_already_present else prefix
 	text, suffix_added, suffix_already_present = apply_suffix(choice.text, suffix)
+	budget = pre_edns0_budget(owner, apex=args.apex) if args.pre_edns0 else None
+	max_txt_bytes = budget.txt_budget if budget is not None and args.fit else MAX_TXT_STRING
 	fit_result = _fit_or_warn(
 		text,
 		prefix=record_prefix,
 		suffix=suffix,
 		ascii_fold_enabled=args.ascii_fold,
 		fit=args.fit,
+		max_txt_bytes=max_txt_bytes,
 	)
 	value = build_prayer_record(
 		fit_result.text,
@@ -478,7 +612,53 @@ def cmd_generate(args: argparse.Namespace) -> int:
 			text=fit_result.text,
 			shortened=fit_result.shortened,
 			byte_length=len(value.encode("ascii")),
+			txt_budget=fit_result.txt_budget,
 		)
+	wire_size = None
+	wire_margin = None
+	if budget is not None:
+		wire_size = budget.estimated_wire_size(value)
+		wire_margin = budget.remaining_margin(value)
+		if wire_size > PRE_EDNS0_UDP_LIMIT:
+			raise pre_edns0_overflow_error(
+				owner=owner,
+				value=value,
+				budget=budget,
+				prayer_id=choice.prayer_id,
+			)
+		if args.fit and fit_result.byte_length > budget.txt_budget:
+			raise PrayerError(
+				f"fitted TXT value at {owner} is {fit_result.byte_length} bytes, "
+				f"which exceeds the --pre-edns0 budget of {budget.txt_budget} bytes"
+			)
+	return DomainPlan(
+		domain=domain,
+		owner=owner,
+		choice=choice,
+		prefix_already_present=prefix_already_present,
+		suffix_added=suffix_added,
+		suffix_already_present=suffix_already_present,
+		fit_result=fit_result,
+		value=value,
+		budget=budget,
+		wire_size=wire_size,
+		wire_margin=wire_margin,
+	)
+
+
+def cmd_generate(args: argparse.Namespace) -> int:
+	if args.output and args.outdir:
+		raise PrayerError("choose either --output or --outdir, not both")
+	if args.stdout and (args.output or args.outdir):
+		raise PrayerError("choose either --stdout or a file output option, not both")
+	domains = collect_domains(args)
+	choices = resolve_prayer_choices(args, domains)
+	prefix = resolve_prefix(args)
+	suffix = resolve_suffix(args)
+	plans = [
+		_plan_domain(domain=domain, choice=choice, prefix=prefix, suffix=suffix, args=args)
+		for domain, choice in zip(domains, choices, strict=True)
+	]
 	ttl = resolve_ttl(args)
 	if args.apex:
 		print(
@@ -486,14 +666,18 @@ def cmd_generate(args: argparse.Namespace) -> int:
 			"_prayer.<domain> is recommended to keep the apex clear of extra TXT records",
 			file=sys.stderr,
 		)
-	records = make_records(
-		domains,
-		value,
-		ttl,
-		apex=args.apex,
-		cf_comments=args.cf_comments,
-		comment_lang=args.comment_lang,
-	)
+	records: list[Record] = []
+	for plan in plans:
+		records.extend(
+			make_records(
+				[plan.domain],
+				plan.value,
+				ttl,
+				apex=args.apex,
+				cf_comments=args.cf_comments,
+				comment_lang=args.comment_lang,
+			)
+		)
 	raw_stdout = _wants_stdout(args)
 	written: list[str] = []
 	if raw_stdout:
@@ -507,15 +691,11 @@ def cmd_generate(args: argparse.Namespace) -> int:
 		paths = write_per_domain(records, args.format, args.cf_comments, outdir)
 		written.extend(str(path) for path in paths)
 	summary = _generate_summary(
-		choice=choice,
+		plans=plans,
 		prefix=prefix,
-		prefix_already_present=prefix_already_present,
 		suffix=suffix,
-		suffix_added=suffix_added,
-		suffix_already_present=suffix_already_present,
 		fit_enabled=args.fit,
-		fit_result=fit_result,
-		domains=domains,
+		pre_edns0=args.pre_edns0,
 		apex=args.apex,
 		written=written,
 		raw_stdout=raw_stdout,

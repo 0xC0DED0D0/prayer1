@@ -104,3 +104,11 @@ def test_fit_preserves_suffix_amen():
 	assert short.endswith("Amen.")
 	assert short.count("Amen.") == 1
 	assert fits_single_txt_string(short, "+JMJ+")
+
+
+def test_custom_max_txt_bytes_shortens_below_255():
+	text = "Long prayer text. " * 30
+	short = shorten_prayer_text(text, prefix="+JMJ+", suffix="Amen.", max_txt_bytes=120)
+	assert short.endswith("Amen.")
+	assert record_byte_length(short, "+JMJ+") <= 120
+	assert not fits_single_txt_string(text, "+JMJ+", 120)
