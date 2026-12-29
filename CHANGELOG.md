@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.1] - 2026-12-30
+
+Declare the MIT license with PEP 639 metadata so packaging builds stay free of the setuptools license deprecation warning.
+
+- Set `project.license` to the SPDX expression `MIT` and list `LICENSE` in `project.license-files`.
+- Require `setuptools>=77.0.0` in `[build-system]`.
+- Rewrite `README.md` in the present tense around current `v=prayer1` behaviour, DNS considerations, usage, installation, and development.
+
 ## [0.6.0] - 2026-12-29
 
 Budget generate against the classic 512-byte DNS UDP limit, and give each domain its own random prayer.

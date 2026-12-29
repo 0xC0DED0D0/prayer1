@@ -1,6 +1,8 @@
 # prayer1
 
-`prayer1` is a small Python CLI that generates and reads unsigned prayer DNS TXT records. Version 0.6.0 keeps that single job, writes BIND files by default, and prints a runtime summary of what was generated. Domain chaining, signatures, and key management now live in the separate `domkin` project.
+`prayer1` is a small Python CLI that generates and reads unsigned `v=prayer1` DNS TXT records. It writes BIND files by default and prints a runtime summary of what was generated.
+
+`v=prayer1` as a "protocol" has no technical effect on DNS resolution, routing, security, or email delivery. It is purely a human and devotional TXT record convention.
 
 The tool writes zone files and reads DNS. It never changes DNS, never asks for registrar credentials, and never publishes keys.
 
@@ -28,7 +30,7 @@ Rules:
 - Newlines and runs of whitespace collapse to single spaces.
 - Each TXT character-string is at most 255 bytes. Adjacent strings are concatenated with no added space.
 - Prefer **one** TXT character-string of at most 255 bytes for the whole value `v=prayer1 ...`, including any `--prefix` and suffix. RFC 1035 allows longer TXT records by splitting, but a single string is the recommended size.
-- `--fit` is enabled by default and shortens the prayer so the published value stays within 255 bytes. `--no-fit` keeps a longer value, still emits a split record for compatibility, and prints a stderr warning with the exact byte count, a shortened excerpt, and a reminder that `--fit` is the default.
+- `--fit` is enabled by default and shortens the prayer so the published value stays within 255 bytes. `--no-fit` keeps a longer value, emits a split record, and prints a stderr warning with the exact byte count, a shortened excerpt, and a reminder that `--fit` is the default.
 - Each record stays within 4096 bytes in DNS wire format, matching Cloudflare's TXT record limit.
 - The default prefix is `+JMJ+`. It is not added again when the prayer already starts with `+JMJ+`. Override with `--prefix`, or disable with `--no-prefix` or `--prefix ""`.
 - The default suffix is `Amen.`. It is not added again when the prayer already ends with `Amen.` or `Amen`, ignoring case. Override with `--suffix`, or disable with `--no-suffix` or `--suffix ""`. When `--fit` shortens a prayer, the active suffix stays at the end.
@@ -55,13 +57,13 @@ That convenience has real DNS tradeoffs.
 
 RFC 7208 SPF parsers look for a TXT record that starts with `v=spf1 `. A `v=prayer1` value does not match that prefix, so SPF evaluation ignores it. DMARC lives at `_dmarc.<domain>`, and DKIM lives at `<selector>._domainkey.<domain>`. Those names are independent of the apex, so a prayer TXT at the apex does not break SPF, DKIM, or DMARC.
 
-Every apex `TXT` lookup still returns **all** apex TXT records together: SPF, domain-verification records, and `v=prayer1`. When the zone is signed, the response also carries DNSSEC RRSIGs for that RRset. The prayer record is therefore paid for on every SPF or verification lookup, not only on a dedicated prayer query.
+Every apex `TXT` lookup returns **all** apex TXT records together: SPF, domain-verification records, and `v=prayer1`. When the zone is signed, the response also carries DNSSEC RRSIGs for that RRset. The prayer record is therefore paid for on every SPF or verification lookup, not only on a dedicated prayer query.
 
 ### DNS packet sizes: 1,232 bytes and 512 bytes
 
 Modern DNS UDP responses commonly use EDNS0. DNS Flag Day 2020 set **1,232 bytes** as the safe EDNS0 UDP payload size that avoids fragmentation on typical Internet paths. A typical domain with SPF, a verification TXT, `v=prayer1`, and DNSSEC usually sits comfortably under 1,232 bytes.
 
-Classic DNS without EDNS0 is different. RFC 1035 limits a UDP DNS message to **512 bytes**. The same apex RRset that fits under 1,232 bytes can cross 512 bytes once SPF, verification, `v=prayer1`, and RRSIGs are counted together. Resolvers that still receive a truncated 512-byte answer must retry over TCP.
+Classic DNS without EDNS0 is different. RFC 1035 limits a UDP DNS message to **512 bytes**. The same apex RRset that fits under 1,232 bytes can cross 512 bytes once SPF, verification, `v=prayer1`, and RRSIGs are counted together. Resolvers that receive a truncated 512-byte answer must retry over TCP.
 
 `_prayer.<domain>` avoids that apex pile-up: the prayer response is just the prayer TXT RR, plus DNSSEC material when the zone is signed.
 
@@ -80,7 +82,7 @@ Classic DNS without EDNS0 is different. RFC 1035 limits a UDP DNS message to **5
 
 The single-string TXT budget is the bytes left under 512 after the header, question, 12 B RR overhead, and one character-string length prefix. That budget is never larger than the 255-byte TXT character-string maximum.
 
-When `--apex` is combined with `--pre-edns0`, the estimator also reserves **180 B** of headroom for typical existing apex TXT records, such as SPF plus a verification TXT. The prayer TXT itself still stays at most 255 bytes, so a typical apex TXT RRset can remain under 512 bytes on UDP without EDNS0.
+When `--apex` is combined with `--pre-edns0`, the estimator also reserves **180 B** of headroom for typical existing apex TXT records, such as SPF plus a verification TXT. The prayer TXT itself stays at most 255 bytes, so a typical apex TXT RRset can remain under 512 bytes on UDP without EDNS0.
 
 With `--fit` (the default), the prayer is shortened to the `--pre-edns0` TXT budget. The `v=prayer1` prefix, `+JMJ+`, and `Amen.` suffix stay in place when those affixes are active. With `--no-fit`, a record whose estimated response exceeds 512 bytes fails with the TXT byte count and the `--pre-edns0` budget. Random selection uses the same rule: `--fit` shortens the chosen prayer, and `--no-fit` validates the chosen prayer against the budget.
 
@@ -128,9 +130,7 @@ A prayer library is either a JSON array or an object with a `prayers` array. Eac
 
 Anyone can host that JSON over HTTPS and pass the URL to `--source`.
 
-The original bundled ids remain available: `michael`, `pater`, `ave`, `gloria`, `sub-tuum`, `anima-christi`, `salve-regina`, `veni-creator`, `angele-dei`, `requiem`, `de-profundis`, `memorare`, and `kyrie`.
-
-Version 0.4.0 added a curated selection of public-domain Latin prayers from [Latin Wikisource, Categoria:Precationes christianae](https://la.wikisource.org/wiki/Categoria:Precationes_christianae), including `actus-caritatis`, `actus-fidei`, `actus-spei`, `actus-contritionis`, `ave-verum-corpus`, `oratio-fatimae`, `oremus-pro-pontifice`, `signum-crucis`, and `tantum-ergo`. Duplicate editions, index pages, and multi-kilobyte works such as `Psalterium majus`, `Ordinarium missae`, and `Litaniae Sanctorum` are omitted. Bundled texts are normalized to printable ASCII. Where a Wikisource page is the source, `prayers.json` records the page URL and attribution.
+The bundled library includes ids such as `michael`, `pater`, `ave`, `gloria`, `sub-tuum`, `anima-christi`, `salve-regina`, `veni-creator`, `angele-dei`, `requiem`, `de-profundis`, `memorare`, and `kyrie`, plus a curated selection of public-domain Latin prayers from [Latin Wikisource, Categoria:Precationes christianae](https://la.wikisource.org/wiki/Categoria:Precationes_christianae), including `actus-caritatis`, `actus-fidei`, `actus-spei`, `actus-contritionis`, `ave-verum-corpus`, `oratio-fatimae`, `oremus-pro-pontifice`, `signum-crucis`, and `tantum-ergo`. Duplicate editions, index pages, and multi-kilobyte works such as `Psalterium majus`, `Ordinarium missae`, and `Litaniae Sanctorum` are omitted. Bundled texts are normalized to printable ASCII. Where a Wikisource page is the source, `prayers.json` records the page URL and attribution.
 
 `--wikisource TITLE` fetches `https://la.wikisource.org/w/api.php` with a polite User-Agent, strips wikitext and HTML, and folds the result to printable ASCII. It is mutually exclusive with `--prayer`, `--text`, `--stdin`, and `--random`.
 
