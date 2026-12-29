@@ -28,60 +28,30 @@ options:
 """
 
 GENERATE_SHORT_HELP = f"""\
-usage: prayer1 generate [-h] [--domain DOMAIN] [--domains DOMAIN [DOMAIN ...]]
-                        [--text TEXT | --stdin | --prayer PRAYER | --random |
-                        --wikisource TITLE] [--seed SEED] [--prefix PREFIX]
-                        [--no-prefix] [--suffix SUFFIX] [--no-suffix]
-                        [--source SOURCE] [--apex] [--pre-edns0] [--ascii-fold]
-                        [--fit] [--no-fit] [--format {{bind,csv,json}}]
-                        [--cf-comments] [--comment-lang {{en,sv}}] [--ttl TTL]
-                        [--outdir OUTDIR] [--output-dir OUTDIR]
-                        [--output OUTPUT] [--stdout]
+usage: prayer1 generate [-h] --domain DOMAIN [--prayer PRAYER] [--apex]
+                        [--pre-edns0] [--no-fit] [--no-prefix] [--no-suffix]
+                        [--stdout] [options]
 
-options:
+Write prayer TXT records. Defaults: _prayer.<domain>, random prayer,
+{DEFAULT_PREFIX} prefix, {DEFAULT_SUFFIX} suffix, --fit, BIND file output.
+
+common overrides:
   -h                    show this concise help message and exit
   --help                show full option documentation and exit
-  --domain DOMAIN       domain that will publish the record; repeat for each
-                        domain
-  --domains DOMAIN [DOMAIN ...]
-                        one or more domains; comma-separated lists are also
-                        accepted
+  --domain DOMAIN       domain that will publish the record
+  --domains DOMAIN ...  one or more domains
+  --prayer PRAYER       bundled prayer id, for example michael
   --text TEXT           prayer text supplied on the command line
-  --stdin               read prayer text from standard input
-  --prayer PRAYER       id of a prayer from the bundled library or --source
-  --random              choose a random prayer from the bundled library or
-                        --source (default when no prayer source is given);
-                        with several --domains, each domain gets its own prayer
-  --wikisource TITLE    fetch a Latin Wikisource page title, for example
-                        'Angele Dei'
-  --seed SEED           seed for random selection, so tests can reproduce the
-                        choice
-  --prefix PREFIX       prefix placed after v=prayer1 (default: {DEFAULT_PREFIX})
-  --no-prefix           omit the prefix
-  --suffix SUFFIX       suffix appended to the prayer (default: {DEFAULT_SUFFIX})
-  --no-suffix           omit the suffix
-  --source SOURCE       additional or override prayers from a local JSON file
-                        or HTTPS URL
   --apex                publish at the zone apex instead of _prayer.<domain>
-  --pre-edns0           budget the TXT record against the 512-byte DNS UDP
-                        limit (RFC 1035)
-  --ascii-fold          transliterate accents and ligatures to ASCII
-  --fit                 shorten the prayer so the TXT value fits in one
-                        255-byte string (default: on)
+  --pre-edns0           budget the TXT record against the 512-byte UDP limit
   --no-fit              allow a TXT value longer than 255 bytes
-  --format {{bind,csv,json}}
-                        output format (default: bind)
-  --cf-comments         add Cloudflare comments, tags trailer, and TTL 1
-  --comment-lang {{en,sv}}
-                        language for Cloudflare comments (default: en)
-  --ttl TTL             TTL override; default 3600, or 1 with --cf-comments
-  --outdir OUTDIR, --output-dir OUTDIR
-                        write one file per domain into this directory
-  --output OUTPUT, -o OUTPUT
-                        write combined output to this file; use - for stdout
-  --stdout              write raw record output to stdout instead of a file
+  --no-prefix           omit the default {DEFAULT_PREFIX} prefix
+  --no-suffix           omit the default {DEFAULT_SUFFIX} suffix
+  --stdout              write raw records to stdout instead of a BIND file
 
 {HELP_POINTER}
+Boolean switches use --foo / --no-foo pairs; later flags override earlier ones.
+See --help for every pair and which side is the default.
 """
 
 LIST_SHORT_HELP = f"""\
@@ -95,6 +65,7 @@ options:
   --json           print the prayer list as JSON
 
 {HELP_POINTER}
+See --help for --json / --no-json and defaults.
 """
 
 READ_SHORT_HELP = f"""\
@@ -110,6 +81,7 @@ options:
   --json      print the lookup result as JSON
 
 {HELP_POINTER}
+See --help for --apex / --no-apex, --json / --no-json, and defaults.
 """
 
 ROOT_FULL_HELP = f"""\
@@ -122,7 +94,7 @@ never publishes keys.
 usage:
   prayer1 generate [options]
   prayer1 list [--source SOURCE] [--json]
-  prayer1 read|lookup DOMAIN [--apex] [--json]
+  prayer1 read|lookup DOMAIN [--apex | --no-apex] [--json | --no-json]
   prayer1 -h
   prayer1 --help
   prayer1 --version
@@ -149,6 +121,11 @@ global options:
       prayer1 list --help, and prayer1 read --help describe that command.
   --version
       Print prayer1 {__version__} and exit.
+
+option pairs:
+  Boolean generate, list, and read switches use --foo / --no-foo pairs.
+  Later flags override earlier ones, which helps shell aliases and scripts.
+  prayer1 generate --help marks the default side of every pair.
 
 defaults for generate:
   Not apex. Records are published at _prayer.<domain> unless --apex is set.
@@ -194,14 +171,22 @@ usage:
   prayer1 generate --domains DOMAIN [DOMAIN ...] [options]
 
 defaults:
-  Owner name is _prayer.<domain>, not the zone apex.
+  Owner name is _prayer.<domain>, not the zone apex (--no-apex).
   Prayer is chosen at random from the bundled library or --source when no
   --text, --stdin, --prayer, --random, or --wikisource is given. Several
   --domains values each receive their own random prayer.
-  Output format is BIND. Files are named <domain>.prayer1.bind.
+  Output format is BIND. Files are named <domain>.prayer1.bind (--no-stdout).
   --fit is enabled.
-  Prefix is {DEFAULT_PREFIX}. Suffix is {DEFAULT_SUFFIX}.
+  --pre-edns0 is off (--no-pre-edns0).
+  Prefix is {DEFAULT_PREFIX}. Suffix is {DEFAULT_SUFFIX}
   A human-readable summary is printed to stdout.
+
+option pairs:
+  Boolean switches accept --foo and --no-foo. Later flags override earlier
+  ones, so an alias can pass --apex and a later --no-apex restores the
+  default owner. The same last-flag-wins rule applies to --prefix /
+  --no-prefix and --suffix / --no-suffix. Each pair below marks (default)
+  on the active side.
 
 options:
   -h
@@ -224,15 +209,18 @@ options:
   --text TEXT
       Prayer text supplied on the command line. Mutually exclusive with
       --stdin, --prayer, --random, and --wikisource.
-  --stdin
-      Read prayer text from standard input.
+  --stdin / --no-stdin
+      --stdin reads prayer text from standard input.
+      --no-stdin (default) does not read standard input.
   --prayer PRAYER
       Id of a prayer from the bundled library or --source, for example
       michael.
-  --random
-      Choose a random prayer from the bundled library or --source. This is
-      also the default when no other prayer source is given. With several
-      --domains values, each domain receives its own prayer.
+  --random / --no-random
+      --random chooses a random prayer from the bundled library or --source.
+      This is also the default when no other prayer source is given. With
+      several --domains values, each domain receives its own prayer.
+      --no-random disables that default and requires --text, --stdin,
+      --prayer, or --wikisource.
   --wikisource TITLE
       Fetch a Latin Wikisource page title, for example 'Angele Dei'. Mutually
       exclusive with --text, --stdin, --prayer, --random, and --source.
@@ -240,30 +228,32 @@ options:
       Integer seed for random selection, including the default random prayer.
       Invalid when an explicit --prayer, --text, --stdin, or --wikisource is
       used.
-  --prefix PREFIX
-      Prefix placed after v=prayer1. Default: {DEFAULT_PREFIX}. If the prayer
-      text already starts with this prefix, it is not added again. Pass
-      --prefix "" to disable the prefix.
-  --no-prefix
-      Omit the prefix. Do not combine with --prefix.
-  --suffix SUFFIX
-      Suffix appended to the prayer text. Default: {DEFAULT_SUFFIX}. If the
-      prayer already ends with Amen. or Amen, ignoring case, the suffix is
-      not added again. Pass --suffix "" to disable the suffix. When --fit
-      shortens the prayer, the active suffix is kept at the end.
-  --no-suffix
-      Omit the suffix. Do not combine with --suffix.
+  --prefix PREFIX / --no-prefix
+      --prefix PREFIX (default: {DEFAULT_PREFIX}) is placed after v=prayer1.
+      If the prayer text already starts with this prefix, it is not added
+      again. Pass --prefix "" to disable the prefix.
+      --no-prefix omits the prefix. Later flags override earlier ones, so
+      --no-prefix --prefix INRI applies INRI and --prefix INRI --no-prefix
+      disables the prefix.
+  --suffix SUFFIX / --no-suffix
+      --suffix SUFFIX (default: {DEFAULT_SUFFIX}) is appended to the prayer
+      text. If the prayer already ends with Amen. or Amen, ignoring case,
+      the suffix is not added again. Pass --suffix "" to disable the suffix.
+      When --fit shortens the prayer, the active suffix is kept at the end.
+      --no-suffix omits the suffix. Later flags override earlier ones.
   --source SOURCE
       Additional or override prayers from a local JSON file or HTTPS URL.
       Overlay is by prayer id.
-  --apex
-      Publish at the zone apex <domain> instead of _prayer.<domain>. Prefer
-      the default underscored name so apex TXT records such as SPF stay
-      uncluttered. Combine with --pre-edns0 when the apex TXT RRset must
-      stay inside a 512-byte UDP response.
-  --pre-edns0
-      Budget the generated TXT record against the classic pre-EDNS0 512-byte
-      DNS UDP response limit (RFC 1035). The estimated wire size is:
+  --apex / --no-apex
+      --apex publishes at the zone apex <domain> instead of _prayer.<domain>.
+      Prefer the default underscored name so apex TXT records such as SPF
+      stay uncluttered. Combine with --pre-edns0 when the apex TXT RRset
+      must stay inside a 512-byte UDP response.
+      --no-apex (default) publishes at _prayer.<domain>.
+  --pre-edns0 / --no-pre-edns0
+      --pre-edns0 budgets the generated TXT record against the classic
+      pre-EDNS0 512-byte DNS UDP response limit (RFC 1035). The estimated
+      wire size is:
       12 B DNS header + Question (wire_len(owner) + 4 B) + compressed
       Answer TXT RR (12 B + 1 B per character-string length prefix).
       The single-string TXT budget is the bytes left under 512 after that
@@ -276,23 +266,25 @@ options:
       byte count and the --pre-edns0 budget. The runtime summary reports
       the TXT byte length, estimated wire size, and remaining margin to
       512 B.
-  --ascii-fold
-      Transliterate accents and ligatures to ASCII before the printable-ASCII
-      check.
-  --fit
-      Shorten the prayer so the full v=prayer1 value fits in one 255-byte TXT
-      character-string. Enabled by default. Shortening is deterministic:
+      --no-pre-edns0 (default) uses the ordinary 255-byte --fit budget.
+  --ascii-fold / --no-ascii-fold
+      --ascii-fold transliterates accents and ligatures to ASCII before the
+      printable-ASCII check.
+      --no-ascii-fold (default) rejects non-ASCII prayer text.
+  --fit / --no-fit
+      --fit (default) shortens the prayer so the full v=prayer1 value fits
+      in one 255-byte TXT character-string. Shortening is deterministic:
       first stanza, then sentence, then clause, then a word boundary plus
       ellipsis. An active suffix such as {DEFAULT_SUFFIX} is preserved.
-  --no-fit
-      Disable default fitting. A value longer than 255 bytes is still split
-      across TXT character-strings, and a stderr warning is printed.
+      --no-fit allows a value longer than 255 bytes. The value is still
+      split across TXT character-strings, and a stderr warning is printed.
   --format {{bind,csv,json}}
       Output format. Default: bind.
-  --cf-comments
-      Add Cloudflare comments, the cf_tags= trailer, and TTL 1 unless --ttl
-      is set. BIND comments stay inline after ';'. JSON uses a comment field.
-      CSV adds a comment column.
+  --cf-comments / --no-cf-comments
+      --cf-comments adds Cloudflare comments, the cf_tags= trailer, and TTL 1
+      unless --ttl is set. BIND comments stay inline after ';'. JSON uses a
+      comment field. CSV adds a comment column.
+      --no-cf-comments (default) writes plain records.
   --comment-lang {{en,sv}}
       Language for Cloudflare comments. Default: en.
   --ttl TTL
@@ -308,10 +300,11 @@ options:
       Write combined output to this file instead of the default per-domain
       files. Use --output - or -o - to write raw records to stdout. Cannot
       be combined with --outdir or --output-dir.
-  --stdout
-      Write raw record output to stdout. The runtime summary then goes to
-      stderr so piping still works. Cannot be combined with --output,
-      --outdir, or --output-dir.
+  --stdout / --no-stdout
+      --stdout writes raw record output to stdout. The runtime summary then
+      goes to stderr so piping still works. Cannot be combined with
+      --output, --outdir, or --output-dir.
+      --no-stdout (default) writes BIND or other files.
 
 output files:
   Default BIND name: <domain>.prayer1.bind
@@ -358,9 +351,10 @@ options:
       Additional or override prayers from a local JSON file or HTTPS URL.
       Bundled prayers are loaded first; matching ids from --source replace
       them.
-  --json
-      Print the prayer list as JSON, including id, lang, title, bytes, and
-      optional source and attribution.
+  --json / --no-json
+      --json prints the prayer list as JSON, including id, lang, title,
+      bytes, and optional source and attribution.
+      --no-json (default) prints a text table.
 
 examples:
   prayer1 list
@@ -386,11 +380,13 @@ options:
   DOMAIN
       Domain to query, for example example.com. The default owner is
       _prayer.<domain>.
-  --apex
-      Query the zone apex instead of _prayer.<domain>.
-  --json
-      Print the lookup result as JSON, including owner, text, byte length,
-      character-string count, rcode, and the DNSSEC AD flag.
+  --apex / --no-apex
+      --apex queries the zone apex instead of _prayer.<domain>.
+      --no-apex (default) queries _prayer.<domain>.
+  --json / --no-json
+      --json prints the lookup result as JSON, including owner, text, byte
+      length, character-string count, rcode, and the DNSSEC AD flag.
+      --no-json (default) prints a text summary.
 
 behaviour:
   Unrelated TXT records at the same name are ignored, including SPF and

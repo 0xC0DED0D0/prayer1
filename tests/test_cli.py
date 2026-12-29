@@ -646,12 +646,16 @@ def test_short_help_and_full_help(capsys):
 		"--no-suffix",
 		"--source",
 		"--apex",
+		"--no-apex",
 		"--pre-edns0",
+		"--no-pre-edns0",
 		"--ascii-fold",
+		"--no-ascii-fold",
 		"--fit",
 		"--no-fit",
 		"--format",
 		"--cf-comments",
+		"--no-cf-comments",
 		"--comment-lang",
 		"--ttl",
 		"--outdir",
@@ -659,6 +663,10 @@ def test_short_help_and_full_help(capsys):
 		"--output",
 		"-o",
 		"--stdout",
+		"--no-stdout",
+		"--no-stdin",
+		"--no-random",
+		"--no-json",
 		"--version",
 		"-h",
 		"--help",
@@ -675,8 +683,20 @@ def test_short_help_and_full_help(capsys):
 	assert "180 B" in generate_full
 	assert "each domain receives its own prayer" in generate_full
 	assert "--pre-edns0" in generate_short
-	assert "each domain gets its own prayer" in generate_short
+	assert "--apex" in generate_short
+	assert "--prayer" in generate_short
+	assert "--no-fit" in generate_short
+	assert "--no-prefix" in generate_short
+	assert "--no-suffix" in generate_short
+	assert "--stdout" in generate_short
 	assert "wire_len(owner)" not in generate_short
+	assert "(default)" in generate_full
+	assert "Later flags override earlier ones" in generate_full
+	assert "--no-apex" in generate_full
+	assert "--fit (default)" in generate_full
+	assert "--no-apex (default)" in generate_full
+	assert "--no-pre-edns0 (default)" in generate_full
+	assert "--no-stdout (default)" in generate_full
 	assert len(generate_short) < len(generate_full)
 
 
@@ -899,3 +919,135 @@ def test_domains_random_cycles_when_more_domains_than_prayers(tmp_path, monkeypa
 	out = capsys.readouterr().out
 	assert f"{domains[-1]}:" in out
 	assert f"{domains[-1]}.prayer1.bind" in out
+
+
+def test_last_flag_wins_fit(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	text = "Long prayer text. " * 30
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.com",
+				"--text",
+				text,
+				"--no-fit",
+				"--fit",
+			]
+		)
+		== 0
+	)
+	value = _bind_value(tmp_path / "example.com.prayer1.bind")
+	assert len(value.encode("ascii")) <= 255
+	assert "Fit: on" in capsys.readouterr().out
+
+
+def test_last_flag_wins_apex_and_pre_edns0(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.com",
+				"--prayer",
+				"kyrie",
+				"--apex",
+				"--no-apex",
+				"--pre-edns0",
+				"--no-pre-edns0",
+			]
+		)
+		== 0
+	)
+	parsed = parse_bind_txt((tmp_path / "example.com.prayer1.bind").read_text(encoding="utf-8"))
+	assert parsed[0][0] == "_prayer.example.com"
+	out = capsys.readouterr().out
+	assert "Pre-EDNS0" not in out
+	assert "_prayer.example.com" in out
+
+
+def test_last_flag_wins_prefix_and_suffix(tmp_path, monkeypatch):
+	monkeypatch.chdir(tmp_path)
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.com",
+				"--text",
+				"Kyrie, eleison.",
+				"--no-prefix",
+				"--prefix",
+				"INRI",
+				"--no-suffix",
+				"--suffix",
+				"Fiat.",
+			]
+		)
+		== 0
+	)
+	assert _bind_value(tmp_path / "example.com.prayer1.bind") == "v=prayer1 INRI Kyrie, eleison. Fiat."
+
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.net",
+				"--text",
+				"Kyrie, eleison.",
+				"--prefix",
+				"INRI",
+				"--no-prefix",
+				"--suffix",
+				"Fiat.",
+				"--no-suffix",
+			]
+		)
+		== 0
+	)
+	assert _bind_value(tmp_path / "example.net.prayer1.bind") == "v=prayer1 Kyrie, eleison."
+
+
+def test_last_flag_wins_stdout(tmp_path, monkeypatch, capsys):
+	monkeypatch.chdir(tmp_path)
+	assert (
+		main(
+			[
+				"generate",
+				"--domain",
+				"example.com",
+				"--prayer",
+				"kyrie",
+				"--stdout",
+				"--no-stdout",
+			]
+		)
+		== 0
+	)
+	captured = capsys.readouterr()
+	assert (tmp_path / "example.com.prayer1.bind").is_file()
+	assert "IN TXT" not in captured.out
+	assert "Wrote:" in captured.out
+
+
+def test_no_random_requires_explicit_source(capsys):
+	assert main(["generate", "--domain", "example.com", "--no-random"]) == 2
+	assert "--no-random requires" in capsys.readouterr().err
+
+
+def test_read_no_apex_overrides_apex(monkeypatch, capsys):
+	def fake_query(owner):
+		assert owner == "_prayer.example.com"
+		return LookupResult(
+			owner=owner,
+			records=[TxtAnswer("v=prayer1 Kyrie, eleison.", 1)],
+			rcode="NOERROR",
+			dnssec_ad=False,
+		)
+
+	monkeypatch.setattr("prayer1.cli.query_txt", fake_query)
+	assert main(["read", "example.com", "--apex", "--no-apex"]) == 0
+	assert "owner: _prayer.example.com" in capsys.readouterr().out

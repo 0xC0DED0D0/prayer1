@@ -146,6 +146,24 @@ Python 3.10+ and `dnspython>=2.6` are required.
 
 `-h` prints concise help. `--help` prints full documentation for every switch, default, and example.
 
+Boolean switches use `--foo` / `--no-foo` pairs. Later flags override earlier ones, which is useful for shell aliases and scripts. `--help` marks `(default)` on the active side of each pair.
+
+| Pair | Default | Meaning |
+| --- | --- | --- |
+| `--fit` / `--no-fit` | `--fit` | Shorten the TXT value to one 255-byte string |
+| `--apex` / `--no-apex` | `--no-apex` | Publish or query `_prayer.<domain>` |
+| `--pre-edns0` / `--no-pre-edns0` | `--no-pre-edns0` | Leave the ordinary 255-byte `--fit` budget in place |
+| `--stdout` / `--no-stdout` | `--no-stdout` | Write a BIND file instead of raw stdout |
+| `--prefix` / `--no-prefix` | `--prefix +JMJ+` | Add the default prefix after `v=prayer1` |
+| `--suffix` / `--no-suffix` | `--suffix Amen.` | Append the default suffix |
+| `--ascii-fold` / `--no-ascii-fold` | `--no-ascii-fold` | Reject non-ASCII prayer text |
+| `--cf-comments` / `--no-cf-comments` | `--no-cf-comments` | Write plain records without Cloudflare comments |
+| `--stdin` / `--no-stdin` | `--no-stdin` | Do not read prayer text from standard input |
+| `--random` / `--no-random` | random when no other source is given | Choose a bundled prayer at random |
+| `--json` / `--no-json` | `--no-json` | Print `list` and `read` results as text |
+
+`--no-prefix --prefix INRI` applies `INRI`. `--prefix INRI --no-prefix` disables the prefix. The same last-flag-wins rule applies to `--suffix` / `--no-suffix`. `--no-random` requires an explicit `--text`, `--stdin`, `--prayer`, or `--wikisource`.
+
 List the bundled prayers:
 
 ```

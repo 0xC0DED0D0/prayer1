@@ -109,20 +109,21 @@ def build_parser() -> argparse.ArgumentParser:
 		nargs="+",
 		help="one or more domains; comma-separated lists are also accepted",
 	)
-	source = generate.add_mutually_exclusive_group(required=False)
-	source.add_argument("--text", help="prayer text supplied on the command line")
-	source.add_argument(
+	generate.add_argument("--text", help="prayer text supplied on the command line")
+	generate.add_argument(
 		"--stdin",
-		action="store_true",
+		action=argparse.BooleanOptionalAction,
+		default=False,
 		help="read prayer text from standard input",
 	)
-	source.add_argument("--prayer", help="id of a prayer from the bundled library or --source")
-	source.add_argument(
+	generate.add_argument("--prayer", help="id of a prayer from the bundled library or --source")
+	generate.add_argument(
 		"--random",
-		action="store_true",
+		action=argparse.BooleanOptionalAction,
+		default=None,
 		help="choose a random prayer from the bundled library or --source",
 	)
-	source.add_argument(
+	generate.add_argument(
 		"--wikisource",
 		metavar="TITLE",
 		help="fetch a Latin Wikisource page title, for example 'Angele Dei'",
@@ -156,31 +157,27 @@ def build_parser() -> argparse.ArgumentParser:
 	)
 	generate.add_argument(
 		"--apex",
-		action="store_true",
+		action=argparse.BooleanOptionalAction,
+		default=False,
 		help="publish at the zone apex instead of _prayer.<domain>",
 	)
 	generate.add_argument(
 		"--pre-edns0",
-		action="store_true",
+		action=argparse.BooleanOptionalAction,
+		default=False,
 		help="budget the TXT record against the classic 512-byte DNS UDP limit",
 	)
 	generate.add_argument(
 		"--ascii-fold",
-		action="store_true",
+		action=argparse.BooleanOptionalAction,
+		default=False,
 		help="transliterate accents and ligatures to ASCII",
 	)
 	generate.add_argument(
 		"--fit",
-		dest="fit",
-		action="store_true",
+		action=argparse.BooleanOptionalAction,
 		default=True,
 		help="shorten the prayer so the TXT value fits in one 255-byte string",
-	)
-	generate.add_argument(
-		"--no-fit",
-		dest="fit",
-		action="store_false",
-		help="allow a TXT value longer than 255 bytes",
 	)
 	generate.add_argument(
 		"--format",
@@ -190,7 +187,8 @@ def build_parser() -> argparse.ArgumentParser:
 	)
 	generate.add_argument(
 		"--cf-comments",
-		action="store_true",
+		action=argparse.BooleanOptionalAction,
+		default=False,
 		help="add Cloudflare comments, tags trailer, and TTL 1",
 	)
 	generate.add_argument(
@@ -217,7 +215,8 @@ def build_parser() -> argparse.ArgumentParser:
 	)
 	generate.add_argument(
 		"--stdout",
-		action="store_true",
+		action=argparse.BooleanOptionalAction,
+		default=False,
 		help="write raw record output to stdout instead of a file",
 	)
 
@@ -228,7 +227,12 @@ def build_parser() -> argparse.ArgumentParser:
 		"--source",
 		help="additional or override prayers from a local JSON file or HTTPS URL",
 	)
-	listing.add_argument("--json", action="store_true", help="print the prayer list as JSON")
+	listing.add_argument(
+		"--json",
+		action=argparse.BooleanOptionalAction,
+		default=False,
+		help="print the prayer list as JSON",
+	)
 
 	read = sub.add_parser(
 		"read",
@@ -241,10 +245,16 @@ def build_parser() -> argparse.ArgumentParser:
 	read.add_argument("domain", help="domain to query, for example example.com")
 	read.add_argument(
 		"--apex",
-		action="store_true",
+		action=argparse.BooleanOptionalAction,
+		default=False,
 		help="query the zone apex instead of _prayer.<domain>",
 	)
-	read.add_argument("--json", action="store_true", help="print the lookup result as JSON")
+	read.add_argument(
+		"--json",
+		action=argparse.BooleanOptionalAction,
+		default=False,
+		help="print the lookup result as JSON",
+	)
 
 	return parser
 
@@ -275,12 +285,44 @@ def _explicit_prayer_source(args: argparse.Namespace) -> bool:
 	return bool(args.text is not None or args.stdin or args.prayer or args.wikisource)
 
 
-def resolve_prayer_choice(args: argparse.Namespace) -> PrayerChoice:
-	random_requested = bool(args.random) or not _explicit_prayer_source(args)
-	if args.seed is not None and not random_requested:
-		raise PrayerError("--seed is only valid with random prayer selection")
+def _active_prayer_sources(args: argparse.Namespace) -> list[str]:
+	sources: list[str] = []
+	if args.text is not None:
+		sources.append("--text")
+	if args.stdin:
+		sources.append("--stdin")
+	if args.prayer:
+		sources.append("--prayer")
+	if args.random is True:
+		sources.append("--random")
+	if args.wikisource:
+		sources.append("--wikisource")
+	return sources
+
+
+def _random_requested(args: argparse.Namespace) -> bool:
+	if args.random is False:
+		return False
+	if args.random is True:
+		return True
+	return not _explicit_prayer_source(args)
+
+
+def _validate_prayer_sources(args: argparse.Namespace) -> None:
+	sources = _active_prayer_sources(args)
+	if len(sources) > 1:
+		raise PrayerError("choose only one of --text, --stdin, --prayer, --random, or --wikisource")
+	if args.random is False and not _explicit_prayer_source(args):
+		raise PrayerError("--no-random requires --text, --stdin, --prayer, or --wikisource")
 	if args.wikisource and args.source:
 		raise PrayerError("choose either --wikisource or --source, not both")
+
+
+def resolve_prayer_choice(args: argparse.Namespace) -> PrayerChoice:
+	_validate_prayer_sources(args)
+	random_requested = _random_requested(args)
+	if args.seed is not None and not random_requested:
+		raise PrayerError("--seed is only valid with random prayer selection")
 	if args.text is not None:
 		return PrayerChoice(text=args.text, source="--text", random=False)
 	if args.stdin:
@@ -344,23 +386,36 @@ def resolve_prayer_choices(args: argparse.Namespace, domains: list[str]) -> list
 	domain. Random selection, including the default when no source is given,
 	assigns each domain its own prayer.
 	"""
-	random_requested = bool(args.random) or not _explicit_prayer_source(args)
+	_validate_prayer_sources(args)
+	random_requested = _random_requested(args)
 	if args.seed is not None and not random_requested:
 		raise PrayerError("--seed is only valid with random prayer selection")
 	if not random_requested or len(domains) == 1:
 		choice = resolve_prayer_choice(args)
 		return [choice] * len(domains)
-	if args.wikisource and args.source:
-		raise PrayerError("choose either --wikisource or --source, not both")
 	prayers = load_prayers(args.source)
 	chosen = _choose_random_prayers(prayers, len(domains), args.seed)
 	return [_choice_from_prayer(item) for item in chosen]
 
 
-def resolve_prefix(args: argparse.Namespace) -> str | None:
-	if args.no_prefix and args.prefix is not None:
-		raise PrayerError("choose either --prefix or --no-prefix, not both")
-	if args.no_prefix:
+def _option_matches(item: str, flag: str) -> bool:
+	return item == flag or item.startswith(flag + "=")
+
+
+def last_paired_flag(argv: list[str], positive: str, negative: str) -> str | None:
+	"""Return the last --foo or --no-foo flag in argv, if any."""
+	last: str | None = None
+	for item in argv:
+		if item == "--":
+			break
+		if _option_matches(item, positive) or item == negative:
+			last = negative if item == negative else positive
+	return last
+
+
+def resolve_prefix(args: argparse.Namespace, argv: list[str] | None = None) -> str | None:
+	last = last_paired_flag(argv or [], "--prefix", "--no-prefix")
+	if last == "--no-prefix" or (last is None and args.no_prefix and args.prefix is None):
 		return None
 	if args.prefix is None:
 		return DEFAULT_PREFIX
@@ -368,10 +423,9 @@ def resolve_prefix(args: argparse.Namespace) -> str | None:
 	return collapsed or None
 
 
-def resolve_suffix(args: argparse.Namespace) -> str | None:
-	if args.no_suffix and args.suffix is not None:
-		raise PrayerError("choose either --suffix or --no-suffix, not both")
-	if args.no_suffix:
+def resolve_suffix(args: argparse.Namespace, argv: list[str] | None = None) -> str | None:
+	last = last_paired_flag(argv or [], "--suffix", "--no-suffix")
+	if last == "--no-suffix" or (last is None and args.no_suffix and args.suffix is None):
 		return None
 	if args.suffix is None:
 		return DEFAULT_SUFFIX
@@ -646,15 +700,15 @@ def _plan_domain(
 	)
 
 
-def cmd_generate(args: argparse.Namespace) -> int:
+def cmd_generate(args: argparse.Namespace, argv: list[str] | None = None) -> int:
 	if args.output and args.outdir:
 		raise PrayerError("choose either --output or --outdir, not both")
 	if args.stdout and (args.output or args.outdir):
 		raise PrayerError("choose either --stdout or a file output option, not both")
 	domains = collect_domains(args)
 	choices = resolve_prayer_choices(args, domains)
-	prefix = resolve_prefix(args)
-	suffix = resolve_suffix(args)
+	prefix = resolve_prefix(args, argv)
+	suffix = resolve_suffix(args, argv)
 	plans = [
 		_plan_domain(domain=domain, choice=choice, prefix=prefix, suffix=suffix, args=args)
 		for domain, choice in zip(domains, choices, strict=True)
@@ -787,7 +841,7 @@ def main(argv: list[str] | None = None) -> int:
 	args = parser.parse_args(raw)
 	try:
 		if args.command == "generate":
-			return cmd_generate(args)
+			return cmd_generate(args, raw)
 		if args.command == "list":
 			return cmd_list(args)
 		if args.command in ("read", "lookup"):

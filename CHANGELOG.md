@@ -10,6 +10,7 @@ Budget generate against the classic 512-byte DNS UDP limit, and give each domain
 - Report the TXT byte length, estimated wire size, and remaining margin to 512 B in the stdout runtime summary. Document the formula in `--help` and `README.md`.
 - When random selection is used with several `--domains` values, give each domain its own prayer. Sample without replacement when the library is large enough; otherwise cycle a shuffled library. `--seed` keeps the assignment reproducible. An explicit `--prayer`, `--text`, `--stdin`, or `--wikisource` is still reused for every listed domain.
 - Expand `README.md` with `_prayer.<domain>` versus `--apex`, SPF/DKIM/DMARC behaviour, the 1,232-byte EDNS0 and 512-byte pre-EDNS0 UDP limits, and the per-domain random `--domains` behaviour.
+- Make boolean CLI switches consistent `--foo` / `--no-foo` pairs with last-flag-wins semantics, including `--fit`, `--apex`, `--pre-edns0`, `--stdout`, `--prefix` / `--no-prefix`, and `--suffix` / `--no-suffix`. `--help` marks the default side of every pair. `-h` stays concise and points to `--help` for the full pair list.
 
 ## [0.5.0] - 2026-12-29
 
