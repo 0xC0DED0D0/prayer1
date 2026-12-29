@@ -1,6 +1,6 @@
 # prayer1
 
-`prayer1` is a small Python CLI that generates and reads unsigned prayer DNS TXT records. Version 0.4.0 keeps that single job, recommends one 255-byte TXT string, and expands the Latin prayer library. Domain chaining, signatures, and key management now live in the separate `domkin` project.
+`prayer1` is a small Python CLI that generates and reads unsigned prayer DNS TXT records. Version 0.5.0 keeps that single job, writes BIND files by default, and prints a runtime summary of what was generated. Domain chaining, signatures, and key management now live in the separate `domkin` project.
 
 The tool writes zone files and reads DNS. It never changes DNS, never asks for registrar credentials, and never publishes keys.
 
@@ -14,7 +14,7 @@ A prayer record is a single TXT value:
 v=prayer1 Sancte Michael Archangele, defende nos in praelio; contra nequitiam et insidias diaboli esto praesidium. Amen.
 ```
 
-With an optional prefix:
+With the default prefix:
 
 ```
 v=prayer1 +JMJ+ Sancte Michael Archangele, defende nos in praelio; contra nequitiam et insidias diaboli esto praesidium. Amen.
@@ -27,10 +27,11 @@ Rules:
 - Prayer text is printable ASCII by default. Control characters, double quotes, backslashes, and non-ASCII are rejected. `--ascii-fold` transliterates common Latin accents and ligatures to ASCII first.
 - Newlines and runs of whitespace collapse to single spaces.
 - Each TXT character-string is at most 255 bytes. Adjacent strings are concatenated with no added space.
-- Prefer **one** TXT character-string of at most 255 bytes for the whole value `v=prayer1 ...`, including any `--prefix`. RFC 1035 allows longer TXT records by splitting, but a single string is the recommended size.
-- If a generated value exceeds 255 bytes, `prayer1 generate` still emits a split record for compatibility and prints a stderr warning with the exact byte count, a shortened excerpt, and a `--fit` hint.
-- `--fit` applies that excerpt automatically so the published value stays within 255 bytes.
+- Prefer **one** TXT character-string of at most 255 bytes for the whole value `v=prayer1 ...`, including any `--prefix` and suffix. RFC 1035 allows longer TXT records by splitting, but a single string is the recommended size.
+- `--fit` is enabled by default and shortens the prayer so the published value stays within 255 bytes. `--no-fit` keeps a longer value, still emits a split record for compatibility, and prints a stderr warning with the exact byte count, a shortened excerpt, and a reminder that `--fit` is the default.
 - Each record stays within 4096 bytes in DNS wire format, matching Cloudflare's TXT record limit.
+- The default prefix is `+JMJ+`. It is not added again when the prayer already starts with `+JMJ+`. Override with `--prefix`, or disable with `--no-prefix` or `--prefix ""`.
+- The default suffix is `Amen.`. It is not added again when the prayer already ends with `Amen.` or `Amen`, ignoring case. Override with `--suffix`, or disable with `--no-suffix` or `--suffix ""`. When `--fit` shortens a prayer, the active suffix stays at the end.
 
 ## Owner name
 
@@ -42,7 +43,9 @@ Domains are lowercased, converted to IDNA A-labels, and stored without a trailin
 
 ## Prayer sources
 
-Prayer text can come from:
+If `generate` is given no `--text`, `--stdin`, `--prayer`, `--random`, or `--wikisource`, it chooses a prayer at random from the bundled library or `--source`. `--seed` makes that choice reproducible.
+
+Prayer text can also come from:
 
 1. `--text "..."` or `--stdin`
 2. The bundled public-domain library in `prayer1/data/prayers.json`
@@ -75,7 +78,7 @@ Anyone can host that JSON over HTTPS and pass the URL to `--source`.
 
 The original bundled ids remain available: `michael`, `pater`, `ave`, `gloria`, `sub-tuum`, `anima-christi`, `salve-regina`, `veni-creator`, `angele-dei`, `requiem`, `de-profundis`, `memorare`, and `kyrie`.
 
-Version 0.4.0 adds a curated selection of public-domain Latin prayers from [Latin Wikisource, Categoria:Precationes christianae](https://la.wikisource.org/wiki/Categoria:Precationes_christianae), including `actus-caritatis`, `actus-fidei`, `actus-spei`, `actus-contritionis`, `ave-verum-corpus`, `oratio-fatimae`, `oremus-pro-pontifice`, `signum-crucis`, and `tantum-ergo`. Duplicate editions, index pages, and multi-kilobyte works such as `Psalterium majus`, `Ordinarium missae`, and `Litaniae Sanctorum` are omitted. Bundled texts are normalized to printable ASCII. Where a Wikisource page is the source, `prayers.json` records the page URL and attribution.
+Version 0.4.0 added a curated selection of public-domain Latin prayers from [Latin Wikisource, Categoria:Precationes christianae](https://la.wikisource.org/wiki/Categoria:Precationes_christianae), including `actus-caritatis`, `actus-fidei`, `actus-spei`, `actus-contritionis`, `ave-verum-corpus`, `oratio-fatimae`, `oremus-pro-pontifice`, `signum-crucis`, and `tantum-ergo`. Duplicate editions, index pages, and multi-kilobyte works such as `Psalterium majus`, `Ordinarium missae`, and `Litaniae Sanctorum` are omitted. Bundled texts are normalized to printable ASCII. Where a Wikisource page is the source, `prayers.json` records the page URL and attribution.
 
 `--wikisource TITLE` fetches `https://la.wikisource.org/w/api.php` with a polite User-Agent, strips wikitext and HTML, and folds the result to printable ASCII. It is mutually exclusive with `--prayer`, `--text`, `--stdin`, and `--random`.
 
@@ -89,6 +92,8 @@ Python 3.10+ and `dnspython>=2.6` are required.
 
 ## Usage
 
+`-h` prints concise help. `--help` prints full documentation for every switch, default, and example.
+
 List the bundled prayers:
 
 ```
@@ -96,15 +101,16 @@ prayer1 list
 prayer1 list --json
 ```
 
-Generate a BIND record at `_prayer.example.com`:
+Generate a BIND record at `_prayer.example.com`. With no prayer source, `generate` picks a random bundled prayer, adds `+JMJ+` and `Amen.` when needed, fits the value to 255 bytes, writes `example.com.prayer1.bind`, and explains the result on stdout:
 
 ```
-prayer1 generate --domain example.com --prayer michael --prefix "+JMJ+"
-prayer1 generate --domain example.com --prayer adoro-te-devote --fit
-prayer1 generate --domain example.com --wikisource "Angele Dei" --fit
+prayer1 generate --domain example.com
+prayer1 generate --domain example.com --prayer michael
+prayer1 generate --domain example.com --prayer adoro-te-devote
+prayer1 generate --domain example.com --wikisource "Angele Dei"
 ```
 
-Default output:
+Default BIND output, written to `example.com.prayer1.bind`:
 
 ```
 _prayer.example.com. 3600 IN TXT "v=prayer1 +JMJ+ Sancte Michael Archangele, defende nos in praelio; contra nequitiam et insidias diaboli esto praesidium. Amen."
@@ -118,8 +124,12 @@ prayer1 generate --domain example.com --random --seed 1
 printf 'Ave Maria, gratia plena.\n' | prayer1 generate --domain example.com --stdin
 prayer1 generate --domain example.com --prayer ave --format csv
 prayer1 generate --domain example.com --prayer ave --format json
+prayer1 generate --domains example.com example.net --prayer gloria
 prayer1 generate --domains example.com,example.net --prayer gloria --outdir zones
+prayer1 generate --domain example.com --prayer michael --stdout
 ```
+
+`--domains` accepts space-separated names, comma-separated names, or both. Each domain gets its own file, named `<domain>.prayer1.bind` for BIND output. `--outdir` and `--output-dir` write those files into a directory. `--output` / `-o` writes one combined file. `--stdout` or `--output -` writes raw records to stdout; the runtime summary then goes to stderr so pipes stay clean.
 
 `--output` and `--outdir` cannot be combined. `--outdir` writes one file per domain, because Cloudflare imports records into one zone at a time.
 

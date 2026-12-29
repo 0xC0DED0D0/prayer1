@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from prayer1.affix import ends_with_suffix, strip_suffix
 from prayer1.codec import MAX_TXT_STRING, RECORD_PREFIX, collapse_whitespace
 from prayer1.errors import PrayerError
 
@@ -12,11 +13,13 @@ SENTENCE_END = frozenset(".!?")
 ELLIPSIS = "..."
 
 
-def prayer_text_budget(prefix: str | None = None) -> int:
+def prayer_text_budget(prefix: str | None = None, suffix: str | None = None) -> int:
 	"""Bytes left for prayer text inside one 255-byte TXT character-string."""
 	overhead = len(RECORD_PREFIX.encode("ascii"))
 	if prefix:
 		overhead += len(prefix.encode("ascii")) + 1
+	if suffix:
+		overhead += len(suffix.encode("ascii")) + 1
 	budget = MAX_TXT_STRING - overhead
 	if budget < 1:
 		raise PrayerError("prefix leaves no room for prayer text in a 255-byte TXT character-string")
@@ -37,28 +40,54 @@ def fits_single_txt_string(text: str, prefix: str | None = None) -> bool:
 	return record_byte_length(text, prefix) <= MAX_TXT_STRING
 
 
-def shorten_prayer_text(text: str, *, prefix: str | None = None) -> str:
+def shorten_prayer_text(
+	text: str,
+	*,
+	prefix: str | None = None,
+	suffix: str | None = None,
+) -> str:
 	"""Return prayer text that fits in one 255-byte TXT string.
 
 	If the collapsed text already fits, return the collapsed text unchanged.
 	Otherwise prefer the first stanza, then a sentence boundary, then a clause
-	boundary, then a word boundary plus an ellipsis.
+	boundary, then a word boundary plus an ellipsis. When suffix is set, it is
+	kept at the end of the shortened text.
 	"""
 	if text is None:
 		raise PrayerError("prayer text is missing")
-	budget = prayer_text_budget(prefix)
 	collapsed = collapse_whitespace(text)
 	if not collapsed:
 		raise PrayerError("prayer text is empty")
-	if _byte_len(collapsed) <= budget:
+	if fits_single_txt_string(collapsed, prefix):
 		return collapsed
+	preserved = collapse_whitespace(suffix) if suffix else ""
+	body = collapsed
+	stanza_source = text
+	if preserved and ends_with_suffix(collapsed, preserved):
+		body = strip_suffix(collapsed, preserved)
+		if not body:
+			raise PrayerError("prayer text is empty after removing the suffix")
+		stanza_source = strip_suffix(text, preserved) or body
+	budget = prayer_text_budget(prefix, preserved or None)
+	short = _shorten_body(stanza_source, body, budget)
+	if preserved:
+		if ends_with_suffix(short, preserved):
+			short = strip_suffix(short, preserved)
+		if not short:
+			raise PrayerError("could not shorten prayer text to 255 bytes")
+		return f"{short} {preserved}"
+	return short
 
-	stanza = _first_stanza(text)
-	working = collapse_whitespace(stanza) if stanza is not None else collapsed
+
+def _shorten_body(original: str, working_source: str, budget: int) -> str:
+	if _byte_len(working_source) <= budget:
+		return working_source
+	stanza = _first_stanza(original)
+	working = collapse_whitespace(stanza) if stanza is not None else working_source
 	if stanza is not None and working and _byte_len(working) <= budget:
 		return working
 	if not working:
-		working = collapsed
+		working = working_source
 
 	sentence = _longest_ending_at(working, budget, SENTENCE_END)
 	if sentence:
@@ -88,7 +117,8 @@ def overflow_warning(text: str, *, prefix: str | None = None) -> str:
 		"Don't overdo it: keep it to one TXT record (<= 255 bytes) rather than bloating DNS\n"
 		f"suggested excerpt ({fitted} / {MAX_TXT_STRING} bytes):\n"
 		f"{value}\n"
-		"hint: pass --fit to emit this shortened excerpt as one unsplit TXT string"
+		"hint: --fit is enabled by default; omit --no-fit to emit this shortened excerpt "
+		"as one unsplit TXT string"
 	)
 
 

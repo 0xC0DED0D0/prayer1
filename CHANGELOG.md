@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0] - 2026-12-29
+
+Make generate safer and quieter to run by default, and split concise `-h` from full `--help`.
+
+- Publish at `_prayer.<domain>` by default. `--apex` is still required to write the zone apex.
+- Choose a random bundled prayer when `generate` is given no `--text`, `--stdin`, `--prayer`, `--random`, or `--wikisource`. `--seed` still reproduces the choice.
+- Write BIND output to `<domain>.prayer1.bind` by default. `--domains` with several names writes one file per domain. `--stdout` and `--output -` keep raw records on stdout.
+- Print a stdout runtime summary of the chosen prayer, prefix, suffix, fit result, target names, and files written. When raw records go to stdout, that summary moves to stderr.
+- Enable `--fit` by default so the TXT value stays within one 255-byte string. `--no-fit` restores split records and the overflow warning.
+- Default `--prefix` to `+JMJ+` and add `--suffix Amen.`, without duplicating either affix when the prayer already has it. `--fit` keeps the active suffix when shortening.
+- Keep `-h` concise and document every switch, default, and example under `--help`.
+
 ## [0.4.0] - 2026-12-28
 
 Keep prayer TXT records to one 255-byte string when possible, and expand the Latin prayer library.
